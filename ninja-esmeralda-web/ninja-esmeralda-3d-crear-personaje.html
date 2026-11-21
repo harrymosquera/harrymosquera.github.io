@@ -1,0 +1,1998 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ninja Esmeralda 3D — Creación de Personaje</title>
+<style>
+  :root{
+    --bg0:#060b08;
+    --bg1:#0d1f16;
+    --bg2:#12281c;
+    --panel:#0f2118;
+    --line:#2c5a3a;
+    --emerald:#4ade80;
+    --emerald-dark:#1e7a44;
+    --gold:#facc15;
+    --void:#c026d3;
+    --text:#e6f4ea;
+    --text-dim:#8fb89e;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:var(--bg0);
+    color:var(--text);
+    font-family:'Trebuchet MS','Segoe UI',sans-serif;
+    overflow:hidden;
+  }
+  #app{
+    display:flex;
+    width:100vw; height:100vh;
+  }
+  #viewportWrap{
+    position:relative;
+    flex:1 1 auto;
+    min-width:0;
+    background:radial-gradient(circle at 50% 35%, #10241a 0%, #060b08 75%);
+  }
+  #c{ display:block; width:100%; height:100%; touch-action:none; cursor:grab; }
+  #c.dragging{ cursor:grabbing; }
+
+  #viewHint{
+    position:absolute; left:50%; bottom:18px; transform:translateX(-50%);
+    font-size:12px; color:var(--text-dim);
+    background:rgba(6,12,9,.55); border:1px solid var(--line);
+    padding:6px 14px; border-radius:20px;
+    pointer-events:none;
+    letter-spacing:.02em;
+  }
+  #engineWarning{
+    position:absolute; inset:0; display:none;
+    align-items:center; justify-content:center;
+    text-align:center; padding:32px;
+    background:rgba(6,12,9,.92);
+  }
+  #engineWarning.show{ display:flex; }
+  #engineWarning p{ max-width:360px; color:var(--text-dim); font-size:14px; line-height:1.6; }
+
+  #brand{
+    position:absolute; top:18px; left:22px;
+    font-size:13px; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--text-dim); opacity:.75;
+  }
+  #brand b{ color:var(--emerald); }
+
+  aside#panel{
+    flex:0 0 340px;
+    max-width:88vw;
+    background:linear-gradient(180deg, var(--panel), #0a1a12);
+    border-left:1px solid var(--line);
+    overflow-y:auto;
+    padding:22px 20px 100px;
+  }
+  aside#panel h1{
+    font-size:20px; margin:0 0 4px; color:var(--text);
+    letter-spacing:.01em;
+  }
+  aside#panel .subtitle{
+    font-size:12.5px; color:var(--text-dim); margin-bottom:22px; line-height:1.5;
+  }
+  .field{ margin-bottom:22px; }
+  .field label.field-label{
+    display:block; font-size:11.5px; font-weight:700; letter-spacing:.1em;
+    text-transform:uppercase; color:var(--emerald); margin-bottom:9px;
+  }
+  input[type="text"]{
+    width:100%; background:var(--bg2); border:1px solid var(--line);
+    color:var(--text); padding:10px 12px; border-radius:8px; font-size:14.5px;
+    font-family:inherit;
+  }
+  input[type="text"]:focus{ outline:none; border-color:var(--emerald); }
+
+  .class-grid{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:8px;
+  }
+  .class-btn{
+    background:var(--bg2); border:1.5px solid var(--line); border-radius:10px;
+    padding:10px 4px 8px; cursor:pointer; text-align:center;
+    color:var(--text-dim); transition:border-color .15s, background .15s, color .15s;
+  }
+  .class-btn .icon{ font-size:20px; display:block; margin-bottom:4px; }
+  .class-btn .label{ font-size:10.5px; font-weight:600; letter-spacing:.02em; }
+  .class-btn:hover{ border-color:var(--emerald); color:var(--text); }
+  .class-btn.active{
+    border-color:var(--emerald); background:rgba(74,222,128,.1); color:var(--text);
+    box-shadow:0 0 0 1px rgba(74,222,128,.35);
+  }
+
+  .swatch-row{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .swatch{
+    width:28px; height:28px; border-radius:50%;
+    border:2px solid rgba(255,255,255,.12);
+    cursor:pointer; position:relative;
+    transition:transform .12s;
+  }
+  .swatch:hover{ transform:scale(1.1); }
+  .swatch.active{ border-color:var(--text); box-shadow:0 0 0 2px var(--bg1), 0 0 0 3.5px var(--emerald); }
+  .swatch-custom{
+    width:28px; height:28px; border-radius:50%; border:2px solid rgba(255,255,255,.12);
+    cursor:pointer; padding:0; background:none; overflow:hidden;
+  }
+  .swatch-custom input[type="color"]{
+    width:150%; height:150%; margin:-25%; border:none; cursor:pointer; padding:0;
+  }
+
+  .build-row{ display:flex; gap:8px; }
+  .build-btn{
+    flex:1; background:var(--bg2); border:1.5px solid var(--line); border-radius:8px;
+    padding:9px 4px; color:var(--text-dim); font-size:12px; cursor:pointer;
+    text-align:center; transition:border-color .15s, color .15s;
+  }
+  .build-btn:hover{ color:var(--text); }
+  .build-btn.active{ border-color:var(--emerald); color:var(--text); background:rgba(74,222,128,.1); }
+
+  .armor-part{ margin-bottom:12px; }
+  .armor-part:last-child{ margin-bottom:0; }
+  .armor-part .ap-label{
+    font-size:12px; font-weight:700; color:var(--text); margin-bottom:6px;
+    display:flex; align-items:center; gap:6px;
+  }
+  .armor-row{ display:flex; gap:5px; }
+  .armor-btn{
+    flex:1; background:var(--bg2); border:1.5px solid var(--line); border-radius:7px;
+    padding:7px 2px; color:var(--text-dim); font-size:10px; cursor:pointer;
+    text-align:center; line-height:1.3; transition:border-color .15s, color .15s;
+  }
+  .armor-btn:hover{ color:var(--text); }
+  .armor-btn.active{ border-color:var(--emerald); color:var(--text); background:rgba(74,222,128,.1); }
+  .armor-btn.disabled{ opacity:.4; cursor:not-allowed; }
+
+  .btnrow{ display:flex; gap:10px; margin-top:6px; }
+  .worldlink{
+    text-align:center; margin-top:12px; padding:8px; font-size:12.5px;
+    color:var(--emerald); cursor:pointer; border-radius:8px; border:1px dashed var(--line);
+  }
+  .worldlink:hover{ background:rgba(74,222,128,.08); border-color:var(--emerald); }
+  button.btn{
+    flex:1;
+    background:linear-gradient(180deg,var(--emerald),var(--emerald-dark));
+    color:#04160c; border:none; padding:12px 10px; font-size:14.5px; font-weight:700;
+    border-radius:9px; cursor:pointer;
+    box-shadow:0 3px 0 #0d4a27;
+    font-family:inherit;
+  }
+  button.btn:active{ transform:translateY(2px); box-shadow:0 1px 0 #0d4a27; }
+  button.btn.secondary{
+    background:var(--bg2); color:var(--text); box-shadow:0 3px 0 #06110b;
+    border:1px solid var(--line); flex:0 0 auto; width:46px; font-size:17px;
+  }
+
+  .desc-box{
+    background:var(--bg2); border:1px solid var(--line); border-radius:8px;
+    padding:10px 12px; font-size:12.5px; color:var(--text-dim); line-height:1.55;
+    margin-top:4px;
+  }
+
+  .weapon-box{
+    display:flex; gap:12px; align-items:flex-start;
+    background:var(--bg2); border:1px solid var(--line); border-radius:8px;
+    padding:12px 13px; margin-top:4px;
+  }
+  .weapon-box .w-icon{ font-size:24px; line-height:1; }
+  .weapon-box .w-name{ font-weight:700; font-size:14px; color:var(--text); }
+  .weapon-box .w-type{ font-size:10.5px; color:var(--gold); font-weight:700; letter-spacing:.05em; text-transform:uppercase; margin:2px 0 4px; }
+  .weapon-box .w-desc{ font-size:12px; color:var(--text-dim); line-height:1.5; }
+  .weapon-box .w-free-tag{
+    margin-left:auto; flex:0 0 auto; font-size:10px; font-weight:700; color:var(--bg0);
+    background:var(--emerald); padding:3px 7px; border-radius:20px; letter-spacing:.03em; white-space:nowrap;
+  }
+
+  .pc-balance{ margin-top:2px; }
+  .pc-bar-bg{ width:100%; height:10px; background:var(--bg2); border:1px solid var(--line); border-radius:20px; overflow:hidden; }
+  .pc-bar-fill{ height:100%; background:linear-gradient(90deg,var(--emerald),var(--gold)); transition:width .2s ease; }
+  .pc-balance-text{ margin-top:7px; font-size:13px; font-weight:700; color:var(--text); }
+  .pc-balance-text .dim{ color:var(--text-dim); font-weight:500; }
+
+  .lives-row{ display:flex; align-items:center; gap:14px; }
+  .stepper-btn{
+    width:34px; height:34px; border-radius:8px; border:1.5px solid var(--line);
+    background:var(--bg2); color:var(--text); font-size:18px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .stepper-btn:hover:not(:disabled){ border-color:var(--emerald); }
+  .stepper-btn:disabled{ opacity:.35; cursor:not-allowed; }
+  .lives-display{ flex:1; text-align:center; font-size:15px; letter-spacing:2px; }
+
+  .shop-list{ display:flex; flex-direction:column; gap:8px; }
+  .shop-item{
+    display:flex; align-items:center; gap:10px;
+    background:var(--bg2); border:1.5px solid var(--line); border-radius:9px;
+    padding:9px 11px; cursor:pointer; transition:border-color .15s, background .15s;
+  }
+  .shop-item:hover{ border-color:var(--emerald); }
+  .shop-item.owned{ border-color:var(--emerald); background:rgba(74,222,128,.08); }
+  .shop-item.disabled{ opacity:.45; cursor:not-allowed; }
+  .shop-item.free-locked{ cursor:default; }
+  .shop-item.free-locked .s-cost{ color:var(--emerald); }
+  .shop-item .s-icon{ font-size:19px; flex:0 0 auto; }
+  .shop-item .s-info{ flex:1; min-width:0; }
+  .shop-item .s-name{ font-size:13px; font-weight:700; color:var(--text); }
+  .shop-item .s-name .s-cost{ font-weight:600; color:var(--gold); font-size:11px; margin-left:6px; }
+  .shop-item .s-desc{ font-size:11.5px; color:var(--text-dim); line-height:1.4; margin-top:1px; }
+  .shop-item .s-check{
+    flex:0 0 auto; width:19px; height:19px; border-radius:5px; border:1.5px solid var(--line);
+    display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--bg0);
+  }
+  .shop-item.owned .s-check{ background:var(--emerald); border-color:var(--emerald); }
+
+  .summary-list{ text-align:left; font-size:12.5px; color:var(--text-dim); line-height:1.8; margin-bottom:18px; }
+  .summary-list b{ color:var(--text); }
+
+
+  /* ---- Ventana de MUNDO (tras el creador) ---- */
+  #worldOverlay{ position:fixed; inset:0; z-index:30; display:none; align-items:center; justify-content:center; background:rgba(6,12,9,.9); padding:16px; overflow:auto; }
+  #worldOverlay.show{ display:flex; }
+  .world-card{ width:min(560px, 100%); background:linear-gradient(165deg, var(--bg2), var(--bg1)); border:1px solid var(--line); border-radius:16px; padding:24px 22px; max-height:94vh; overflow:auto; }
+  .world-card h2{ color:var(--emerald); font-size:21px; margin:0 0 4px; text-align:center; }
+  .world-card .sub{ color:var(--text-dim); font-size:13px; text-align:center; margin-bottom:14px; }
+  .acct{ display:flex; align-items:center; gap:10px; background:var(--bg0); border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:16px; font-size:13px; }
+  .acct .who{ flex:1; line-height:1.4; } .acct .who small{ display:block; color:var(--text-dim); font-size:11.5px; }
+  .acct button{ background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 11px; cursor:pointer; font:inherit; font-size:12.5px; white-space:nowrap; }
+  .acct button.on{ border-color:var(--emerald); color:var(--emerald); }
+  .acct{ flex-wrap:wrap; } .acct-btns{ display:flex; gap:6px; flex-wrap:wrap; }
+  .acct-form{ background:var(--bg0); border:1px solid var(--line); border-radius:10px; padding:12px; margin:-6px 0 16px; }
+  .acct-form .wnote{ margin-top:6px; }
+  .wq{ font-weight:700; font-size:14px; margin:4px 0 8px; }
+  .seg{ display:flex; gap:8px; margin-bottom:14px; }
+  .seg button{ flex:1; background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:11px 8px; cursor:pointer; font:inherit; font-size:13.5px; font-weight:600; }
+  .seg button.sel{ border-color:var(--emerald); background:rgba(74,222,128,.12); color:var(--emerald); }
+  .wfield{ display:block; width:100%; background:var(--bg0); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:10px 12px; font:inherit; font-size:14px; margin-bottom:12px; }
+  .wtypes{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+  .wtype{ text-align:left; background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:12px; cursor:pointer; font:inherit; }
+  .wtype b{ display:block; font-size:14.5px; margin-bottom:4px; } .wtype span{ font-size:12px; color:var(--text-dim); line-height:1.45; }
+  .wtype.sel{ border-color:var(--gold); background:rgba(250,204,21,.08); } .wtype.sel b{ color:var(--gold); }
+  .wlist{ display:flex; flex-direction:column; gap:7px; margin-bottom:14px; max-height:260px; overflow:auto; }
+  .witem{ display:flex; align-items:center; gap:10px; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:9px 11px; cursor:pointer; }
+  .witem.sel{ border-color:var(--emerald); background:rgba(74,222,128,.1); }
+  .witem .wn{ flex:1; font-size:13.5px; } .witem .wn small{ display:block; color:var(--text-dim); font-size:11.5px; }
+  .witem .wdel{ background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:15px; padding:2px 4px; }
+  .wempty{ color:var(--text-dim); font-size:13px; padding:10px 2px; }
+  .wnote{ color:var(--text-dim); font-size:12px; text-align:center; margin-top:10px; min-height:16px; }
+  .world-card .btnrow{ display:flex; gap:10px; }
+  .world-card button.btn.ghost{ background:var(--bg2); color:var(--text); box-shadow:0 3px 0 #06110b; border:1px solid var(--line); flex:0 0 auto; padding:12px 14px; width:auto; font-size:14px; }
+  .world-card button.btn:disabled{ opacity:.45; cursor:default; }
+  #confirmOverlay{
+    position:fixed; inset:0; z-index:20; display:none;
+    align-items:center; justify-content:center;
+    background:rgba(6,12,9,.88);
+  }
+  #confirmOverlay.show{ display:flex; }
+  .confirm-card{
+    width:min(420px, 90vw);
+    background:linear-gradient(165deg, var(--bg2), var(--bg1));
+    border:1px solid var(--line); border-radius:16px;
+    padding:32px 28px; text-align:center;
+  }
+  .confirm-card h2{ color:var(--emerald); font-size:22px; margin:0 0 6px; }
+  .confirm-card .name{ font-size:26px; font-weight:700; margin:14px 0 4px; }
+  .confirm-card .class-name{ color:var(--gold); font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; margin-bottom:18px; }
+  .confirm-card p.msg{ color:var(--text-dim); font-size:13.5px; line-height:1.6; margin-bottom:22px; }
+  .confirm-card .save-status{ font-size:11.5px; color:var(--text-dim); margin-bottom:18px; }
+
+  @media (max-width:760px){
+    #app{ flex-direction:column; }
+    #viewportWrap{ flex:1 1 55%; }
+    aside#panel{ flex:1 1 45%; border-left:none; border-top:1px solid var(--line); max-width:100vw; }
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="viewportWrap">
+    <canvas id="c"></canvas>
+    <div id="brand">Ninja <b>Esmeralda</b> 3D</div>
+    <div id="viewHint">Arrastra para girar · Rueda para acercar</div>
+    <div id="engineWarning">
+      <p>No se pudo cargar el motor 3D (Three.js) tras probar varias fuentes distintas. Comprueba tu conexión y recarga la página — el resto de la creación de personaje (nombre, clase, colores, puntos de creación) funciona igualmente sin él.</p>
+    </div>
+  </div>
+
+  <aside id="panel">
+    <h1>Crea tu personaje</h1>
+    <p class="subtitle">El primer paso de una aventura más larga en Nexoria. Personaliza tu guerrero — su aspecto se guardará para cuando el resto del juego esté listo.</p>
+
+    <div class="field">
+      <label class="field-label">Nombre</label>
+      <input type="text" id="nameInput" maxlength="16" placeholder="Nombre de tu personaje" value="Ren">
+    </div>
+
+    <div class="field">
+      <label class="field-label">Clase</label>
+      <div class="class-grid" id="classGrid"></div>
+      <div class="desc-box" id="classDesc"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Color principal</label>
+      <div class="swatch-row" id="primarySwatches"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Color de acento</label>
+      <div class="swatch-row" id="accentSwatches"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Complexión</label>
+      <div class="build-row" id="buildRow"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Arma inicial</label>
+      <div class="weapon-box" id="weaponBox"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Armas base <span style="color:var(--gold); font-weight:600;">(3 PC c/u)</span></label>
+      <div class="shop-list" id="baseWeaponsList"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Armadura <span style="color:var(--gold); font-weight:600;">(1-3 PC por pieza)</span></label>
+      <div id="armorList"></div>
+    </div>
+
+    <div class="field pc-section">
+      <label class="field-label">Puntos de Creación</label>
+      <div class="pc-balance">
+        <div class="pc-bar-bg"><div class="pc-bar-fill" id="pcBarFill"></div></div>
+        <div class="pc-balance-text" id="pcBalanceText"></div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Vidas <span style="color:var(--gold); font-weight:600;">(2 PC c/u)</span></label>
+      <div class="lives-row">
+        <button class="stepper-btn" id="livesMinus">−</button>
+        <div class="lives-display" id="livesDisplay"></div>
+        <button class="stepper-btn" id="livesPlus">+</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Monedas de inicio <span style="color:var(--gold); font-weight:600;">(1 PC = 10 🪙)</span></label>
+      <div class="lives-row">
+        <button class="stepper-btn" id="coinsMinus">−</button>
+        <div class="lives-display" id="coinsDisplay"></div>
+        <button class="stepper-btn" id="coinsPlus">+</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Equipo</label>
+      <div class="shop-list" id="equipmentList"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Armas adicionales <span style="color:var(--gold); font-weight:600;">(3 PC c/u)</span></label>
+      <div class="shop-list" id="weaponsList"></div>
+    </div>
+
+    <div class="field">
+      <label class="field-label">Habilidades especiales</label>
+      <div class="shop-list" id="abilitiesList"></div>
+    </div>
+
+    <div class="btnrow">
+      <button class="btn" id="btnConfirm">Confirmar personaje</button>
+      <button class="btn secondary" id="btnRandom" title="Aleatorio">🎲</button>
+    </div>
+    <div class="worldlink" id="btnGoWorldTop">🌿 Ir al mundo →</div>
+  </aside>
+</div>
+
+<div id="worldOverlay">
+  <div class="world-card">
+    <h2>🌍 Tu mundo</h2>
+    <div class="sub">Antes de entrar en Nexoria, elige dónde jugar.</div>
+    <div class="acct">
+      <div class="who" id="acctWho">👤 Invitado<small>Sin cuenta: tus mundos se guardan para cualquiera que use este navegador.</small></div>
+      <div class="acct-btns" id="acctBtns">
+        <button id="acctLogin">Entrar</button><button id="acctNew">Crear cuenta</button>
+        <button id="acctExp" style="display:none;">⬇️ Exportar</button><button id="acctOut" style="display:none;">Salir</button>
+        <button id="acctImp" title="Cargar una cuenta exportada en otro aparato">⬆️ Importar</button>
+      </div>
+    </div>
+    <div class="acct-form" id="acctForm" style="display:none;">
+      <div class="wq" id="acctFormTitle">Entrar en tu cuenta Nexoria</div>
+      <input class="wfield" id="acctUser" maxlength="20" placeholder="Usuario" autocomplete="username">
+      <input class="wfield" id="acctPass" type="password" maxlength="60" placeholder="Contraseña" autocomplete="current-password">
+      <input class="wfield" id="acctPass2" type="password" maxlength="60" placeholder="Repite la contraseña" autocomplete="new-password" style="display:none;">
+      <div class="btnrow"><button class="btn ghost" id="acctCancel">Cancelar</button><button class="btn" id="acctGo">Entrar</button></div>
+      <div class="wnote" id="acctNote"></div>
+    </div>
+    <input type="file" id="acctFile" accept=".nexoria,.json,application/json" style="display:none;">
+    <div class="wq">¿Añadir un mundo nuevo?</div>
+    <div class="seg">
+      <button id="wYes" class="sel">Sí, crear un mundo</button>
+      <button id="wNo">No, usar uno guardado</button>
+    </div>
+    <div id="wNewBox">
+      <input class="wfield" id="wName" maxlength="40" placeholder="Nombre del mundo" value="Mi mundo">
+      <div class="wq">Tipo de mundo</div>
+      <div class="wtypes">
+        <button class="wtype sel" data-type="normal"><b>⚔️ Normal</b><span>Juego normal. Sin las ventanas de prueba T (biomas), C (criaturas) y O (objetos).</span></button>
+        <button class="wtype" data-type="libre"><b>🕊️ Libre albedrío</b><span>Con las ventanas T, C y O: te mueves a cualquier bioma y pones criaturas y objetos a voluntad.</span></button>
+      </div>
+    </div>
+    <div id="wOldBox" style="display:none;">
+      <div class="wlist" id="wList"><div class="wempty">Buscando tus mundos…</div></div>
+    </div>
+    <div class="btnrow">
+      <button class="btn ghost" id="wBack">← Volver</button>
+      <button class="btn" id="wGo">Entrar al mundo →</button>
+    </div>
+    <div class="wnote" id="wNote"></div>
+  </div>
+</div>
+
+<div id="confirmOverlay">
+  <div class="confirm-card">
+    <h2>¡Personaje listo!</h2>
+    <div class="name" id="confirmName">Ren</div>
+    <div class="class-name" id="confirmClass">NINJA</div>
+    <div class="summary-list" id="confirmSummary"></div>
+    <p class="msg">Tu guerrero espera en Nexoria. Ya puedes llevarlo al mundo, o seguir retocando su aspecto y su equipo.</p>
+    <div class="save-status" id="saveStatus">Guardando...</div>
+    <div class="btnrow">
+      <button class="btn secondary" id="btnEditAgain">Seguir personalizando</button>
+      <button class="btn" id="btnGoWorld">Ir al mundo →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+// ============================================================
+// NINJA ESMERALDA 3D — Creación de Personaje
+// Primera pieza de un proyecto más grande. Modelo construido con
+// primitivas de Three.js (sin assets externos ni complementos).
+// ============================================================
+
+const $ = id => document.getElementById(id);
+const SAVE_KEY = 'ninja3d_character_v1';
+
+// ---------------- Definición de clases ----------------
+const CLASSES = [
+  { id:'ninja', name:'Ninja', icon:'🥷',
+    desc:'Ágil y equilibrado. Máscara ligera y funda de shurikens a la cadera.' },
+  { id:'arquero', name:'Arquero', icon:'🏹',
+    desc:'Encapuchado y de largo alcance. Arco al frente y aljaba a la espalda.' },
+  { id:'monje', name:'Monje', icon:'🧘',
+    desc:'Robusto y sereno. Túnica amplia y un bastón más alto que él.' },
+  { id:'samurai', name:'Samurái', icon:'🗡️',
+    desc:'Armadura oscura con casco de cuernos y katana envainada al costado.' }
+];
+
+const PRIMARY_SWATCHES = ['#3fd67c','#38bdf8','#8a2b3a','#e8dcc0','#4a3f2a','#8a6d1a','#2e1a3a','#c026d3'];
+const ACCENT_SWATCHES  = ['#22c55e','#e0f2fe','#e08a94','#fbbf24','#a3835a','#fde047','#a78bfa','#f0abfc'];
+
+const BUILDS = [
+  { id:'esbelto', name:'Esbelto', scale:0.9 },
+  { id:'equilibrado', name:'Equilibrado', scale:1.0 },
+  { id:'robusto', name:'Robusto', scale:1.14 }
+];
+
+// Arma que cada clase recibe gratis, sin coste de PC.
+const CLASS_WEAPONS = {
+  ninja:   { icon:'✳️', name:'Shurikens',        type:'Arma versátil',            desc:'Estrellas arrojadizas: sirven tanto cuerpo a cuerpo como a distancia.' },
+  arquero: { icon:'🏹', name:'Arco y 5 flechas',  type:'Arma a distancia',         desc:'Golpea desde lejos, pero las flechas son limitadas hasta recuperarlas.' },
+  monje:   { icon:'🥢', name:'Bastón Bo',         type:'Alcance · paralizante',    desc:'Un golpe certero en el estómago deja al rival paralizado un instante.' },
+  samurai: { icon:'🗡️', name:'Katana',            type:'Cuerpo a cuerpo · fuerte', desc:'El arma más dañina de todas, pero solo sirve de cerca.' }
+};
+
+// Ángulo de las cejas por clase (radianes): da personalidad distinta a cada
+// silueta — enfocada, serena, o feroz — sin necesitar geometría de cara nueva.
+const CLASS_BROW_ANGLE = {
+  ninja:   0.22,  // enfocada
+  arquero: 0.30,  // concentrada, mirada estrecha
+  monje:   0.05,  // serena, casi neutra
+  samurai: 0.42   // feroz, muy marcada
+};
+
+// Las 4 armas base (una por clase) también se pueden comprar aparte de la que
+// tu propia clase ya te da gratis — así un Ninja puede llevar además una
+// Katana, por ejemplo. La tuya propia aparece marcada como incluida.
+const BASE_WEAPONS_CATALOG = [
+  { id:'ninja',   icon:'✳️', name:'Shurikens',       cost:3, desc:'Arma versátil: sirve tanto cuerpo a cuerpo como a distancia.' },
+  { id:'arquero', icon:'🏹', name:'Arco y 5 flechas', cost:3, desc:'Golpea desde lejos, pero las flechas son limitadas hasta recuperarlas.' },
+  { id:'monje',   icon:'🥢', name:'Bastón Bo',        cost:3, desc:'Alcance amplio; un golpe certero en el estómago paraliza al rival.' },
+  { id:'samurai', icon:'🗡️', name:'Katana',           cost:3, desc:'La más dañina de todas, pero solo sirve cuerpo a cuerpo.' }
+];
+
+const PC_TOTAL = 10;
+const LIFE_COST = 2;
+const BASE_LIVES = 3;
+const MAX_EXTRA_LIVES = 5;
+// Monedas: cada PC que gastes te da monedas de inicio en el mundo. Esta barra
+// permite convertir PC directamente en monedas (10 por PC, igual que en el mundo).
+const COINS_PER_PC = 10;
+const MAX_COINS_PC = 30;
+
+const EQUIPMENT_CATALOG = [
+  { id:'pocion',    icon:'🧪', name:'Poción curativa',     cost:1, desc:'Recupera toda tu vida una vez durante la partida.' },
+  { id:'gancho',    icon:'🪝', name:'Gancho de escalada',  cost:2, desc:'Se lanza al alcance del shuriken: clic para engancharse, clic derecho para atraerte.' }
+];
+
+const ABILITIES_CATALOG = [
+  { id:'doblesalto', icon:'⤒',  name:'Doble salto',     cost:3, desc:'Un segundo salto en pleno aire.' },
+  { id:'esquiva',    icon:'💨', name:'Esquiva veloz',    cost:3, desc:'Un impulso corto e invulnerable para esquivar.' },
+  { id:'regen',      icon:'❤️‍🔥', name:'Regeneración',    cost:3, desc:'Recuperas vida lentamente con el paso del tiempo.' },
+  { id:'critico',    icon:'🎯', name:'Golpe crítico',    cost:2, desc:'Probabilidad de infligir el doble de daño.' },
+  { id:'area',       icon:'🌀', name:'Ataque en área',   cost:3, desc:'Tu ataque básico golpea a varios enemigos a la vez.' },
+  { id:'cinturonblanco', icon:'👊', name:'Cinturón Blanco', cost:2, desc:'Golpeas con las manos vacías con el alcance de una katana.' }
+];
+
+// Armas adicionales de pago: el arma de clase sigue siendo gratis; estas se
+// compran aparte y se suman al equipo del personaje, todas al mismo precio.
+const EXTRA_WEAPONS_CATALOG = [
+  { id:'humo',   icon:'💣', name:'Bomba de humo',      cost:1, desc:'Un solo uso: cortina de humo para escapar o sorprender. No hace daño.' },
+  { id:'red',    icon:'🕸️', name:'Red de captura',     cost:1, desc:'Un solo uso: inmoviliza brevemente a un enemigo. No hace daño.' }
+];
+
+// Armadura por partes: cinco piezas independientes, cada una comprable en
+// tres niveles de protección. A más protección, más coste y más aspecto
+// visible sobre el modelo 3D.
+const ARMOR_PARTS = [
+  { id:'casco',    icon:'⛑️', name:'Casco' },
+  { id:'torso',    icon:'🥋', name:'Torso' },
+  { id:'brazos',   icon:'🦾', name:'Brazos' },
+  { id:'piernas',  icon:'🦵', name:'Piernas' },
+  { id:'botas',    icon:'🥾', name:'Botas' }
+];
+// Armadura de inicio por materiales (coinciden con el juego). La defensa en el
+// mundo es por PUNTOS DE DAÑO según el material. Aquí ofrecemos las tres piezas
+// de partida más básicas; en el mundo se craftea la gama completa.
+const ARMOR_LEVELS = [
+  // equilibradas: cada PC protege parecido (≈2 % por PC) en los tres materiales
+  { id:'cuero',   name:'Cuero',   cost:1, pct:2, color:'#8a5a30', bulk:0 },
+  { id:'escamas', name:'Escamas', cost:2, pct:4, color:'#3f8f4a', bulk:1 },
+  { id:'hierro',  name:'Hierro',  cost:4, pct:7, color:'#8a8a92', bulk:5 }
+];
+function armorLevelInfo(levelId){
+  return ARMOR_LEVELS.find(l=>l.id===levelId) || null;
+}
+
+// ---------------- Estado del personaje ----------------
+let character = {
+  name:'Ren',
+  classId:'ninja',
+  primary:'#3fd67c',
+  accent:'#22c55e',
+  build:'equilibrado',
+  extraLives:0,
+  coinsPC:0,
+  equipment:[],
+  weapons:[],
+  baseWeapons:[],
+  abilities:[],
+  armor:{ casco:null, torso:null, brazos:null, piernas:null, botas:null }
+};
+
+// ============================================================
+// Motor 3D
+// ============================================================
+let renderer, scene, camera, charGroup;
+let engineReady = false;
+let toonGradient = null;
+let outlineMat = null;
+const OUTLINE_SCALE = 1.045;
+
+function initEngine(){
+  if(typeof THREE === 'undefined'){
+    $('engineWarning').classList.add('show');
+    return false;
+  }
+  const canvas = $('c');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a1712);
+  scene.fog = new THREE.Fog(0x0a1712, 7, 17);
+
+  camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+
+  // textura de degradado por bandas: da el sombreado nítido "cel-shading"
+  // en vez de una transición suave, para un aire más de videojuego estilizado
+  toonGradient = createToonGradientTexture(4);
+
+  // iluminación
+  const ambient = new THREE.AmbientLight(0x9fd8b0, 0.55);
+  scene.add(ambient);
+
+  const key = new THREE.DirectionalLight(0xffffff, 1.05);
+  key.position.set(4, 7, 5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024,1024);
+  key.shadow.camera.left = -4; key.shadow.camera.right = 4;
+  key.shadow.camera.top = 4; key.shadow.camera.bottom = -4;
+  scene.add(key);
+
+  const rim = new THREE.DirectionalLight(0x4ade80, 0.5);
+  rim.position.set(-5, 3, -4);
+  scene.add(rim);
+
+  const gold = new THREE.PointLight(0xfacc15, 0.4, 10);
+  gold.position.set(0, 2, 3);
+  scene.add(gold);
+
+  // pedestal
+  const groundMat = new THREE.MeshStandardMaterial({ color:0x173a24, roughness:0.9 });
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.3, 40), groundMat);
+  ground.position.y = -0.15;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  const ringMat = new THREE.MeshStandardMaterial({ color:0x4ade80, emissive:0x1e7a44, emissiveIntensity:0.6, roughness:0.4 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.62, 0.035, 12, 60), ringMat);
+  ring.rotation.x = Math.PI/2;
+  ring.position.y = 0.02;
+  scene.add(ring);
+
+  // motas ambientales
+  addEmbers();
+
+  charGroup = new THREE.Group();
+  scene.add(charGroup);
+
+  rebuildCharacter();
+  setupControls(canvas);
+  resize();
+  window.addEventListener('resize', resize);
+  requestAnimationFrame(animate);
+  engineReady = true;
+  return true;
+}
+
+function addEmbers(){
+  const count = 40;
+  const positions = new Float32Array(count*3);
+  for(let i=0;i<count;i++){
+    positions[i*3]   = (Math.random()-0.5)*6;
+    positions[i*3+1] = Math.random()*3.2;
+    positions[i*3+2] = (Math.random()-0.5)*6;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+  const mat = new THREE.PointsMaterial({ color:0x4ade80, size:0.035, transparent:true, opacity:0.7 });
+  const points = new THREE.Points(geo, mat);
+  points.userData.baseY = positions.slice();
+  scene.add(points);
+  emberPoints = points;
+}
+let emberPoints = null;
+
+function resize(){
+  const wrap = $('viewportWrap');
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w/h;
+  camera.updateProjectionMatrix();
+}
+
+// ---------------- Cámara orbital (arrastre manual) ----------------
+let theta = Math.PI*0.22, phi = Math.PI*0.42, radius = 6.4;
+const camTarget = { x:0, y:0.95, z:0 };
+let isDragging = false, lastX = 0, lastY = 0, autoRotate = true;
+
+function updateCameraPosition(){
+  const x = camTarget.x + radius*Math.sin(phi)*Math.sin(theta);
+  const y = camTarget.y + radius*Math.cos(phi);
+  const z = camTarget.z + radius*Math.sin(phi)*Math.cos(theta);
+  camera.position.set(x,y,z);
+  camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
+}
+
+function setupControls(canvas){
+  canvas.addEventListener('pointerdown', e=>{
+    isDragging = true; autoRotate = false;
+    lastX = e.clientX; lastY = e.clientY;
+    canvas.classList.add('dragging');
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointerup', e=>{
+    isDragging = false;
+    canvas.classList.remove('dragging');
+  });
+  canvas.addEventListener('pointercancel', ()=>{ isDragging=false; canvas.classList.remove('dragging'); });
+  canvas.addEventListener('pointermove', e=>{
+    if(!isDragging) return;
+    const dx = e.clientX-lastX, dy = e.clientY-lastY;
+    theta -= dx*0.008;
+    phi -= dy*0.008;
+    phi = Math.max(0.25, Math.min(Math.PI-0.3, phi));
+    lastX = e.clientX; lastY = e.clientY;
+    updateCameraPosition();
+  });
+  canvas.addEventListener('wheel', e=>{
+    e.preventDefault();
+    radius = Math.max(3.5, Math.min(11, radius + e.deltaY*0.0045));
+    updateCameraPosition();
+  }, { passive:false });
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(!isDragging && autoRotate){
+    theta += 0.0028;
+  }
+  updateCameraPosition();
+  if(emberPoints){
+    const t = performance.now()/1000;
+    const pos = emberPoints.geometry.attributes.position;
+    const base = emberPoints.userData.baseY;
+    for(let i=0;i<pos.count;i++){
+      const by = base[i*3+1];
+      pos.array[i*3+1] = ((by + t*0.15 + i*0.37) % 3.2);
+    }
+    pos.needsUpdate = true;
+  }
+  renderer.render(scene, camera);
+}
+
+// ============================================================
+// Construcción procedural del personaje
+// ============================================================
+// Textura de degradado de N bandas discretas (blanco a negro), usada como
+// gradientMap de MeshToonMaterial para un sombreado nítido por escalones,
+// en vez de la transición suave habitual.
+function createToonGradientTexture(steps){
+  const canvas = document.createElement('canvas');
+  canvas.width = steps; canvas.height = 1;
+  const c2d = canvas.getContext('2d');
+  for(let i=0;i<steps;i++){
+    const v = Math.round(255 * (i/(steps-1)));
+    c2d.fillStyle = `rgb(${v},${v},${v})`;
+    c2d.fillRect(i,0,1,1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+function getOutlineMat(){
+  if(!outlineMat){
+    outlineMat = new THREE.MeshBasicMaterial({ color:0x0a1712, side:THREE.BackSide });
+  }
+  return outlineMat;
+}
+
+// Añade una pieza al personaje junto con su "contorno": una copia ligeramente
+// más grande, renderizada solo por dentro (BackSide), que asoma tras los
+// bordes como una línea oscura — la técnica clásica de cel-shading.
+function addPart(group, mesh, noOutline){
+  group.add(mesh);
+  if(noOutline) return mesh;
+  const outline = new THREE.Mesh(mesh.geometry, getOutlineMat());
+  outline.position.copy(mesh.position);
+  outline.rotation.copy(mesh.rotation);
+  outline.scale.copy(mesh.scale).multiplyScalar(OUTLINE_SCALE);
+  group.add(outline);
+  return mesh;
+}
+
+function makeToon(hexColor, extra){
+  const c = new THREE.Color(hexColor);
+  return new THREE.MeshToonMaterial(Object.assign({ color:c, gradientMap:toonGradient }, extra||{}));
+}
+
+// Shuriken de verdad: una estrella de 4 puntas con un agujero circular en el
+// centro, extruida con un poco de grosor para que se lea como una hoja
+// metálica y no como un simple cuadrado girado.
+function buildShurikenMesh(radius, material){
+  const points = 4;
+  const outerR = radius, innerR = radius*0.34;
+  const shape = new THREE.Shape();
+  const step = Math.PI / points;
+  for(let i=0; i<points*2; i++){
+    const r = (i%2===0) ? outerR : innerR;
+    const a = i*step - Math.PI/2;
+    const x = Math.cos(a)*r, y = Math.sin(a)*r;
+    if(i===0) shape.moveTo(x,y); else shape.lineTo(x,y);
+  }
+  shape.closePath();
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, radius*0.16, 0, Math.PI*2, false);
+  shape.holes.push(hole);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: radius*0.18, bevelEnabled:false });
+  return new THREE.Mesh(geo, material);
+}
+
+function rebuildCharacter(){
+  if(!engineReady && !scene) return;
+  scheduleAutosave();
+  while(charGroup.children.length){
+    const child = charGroup.children.pop();
+    if(child.geometry) child.geometry.dispose(); // seguro aunque se comparta con su contorno
+    if(child.material && child.material!==outlineMat) child.material.dispose();
+  }
+
+  const build = BUILDS.find(b=>b.id===character.build) || BUILDS[1];
+  const scale = build.scale;
+  const primary = character.primary;
+  const accent = character.accent;
+  const bodyMat = makeToon(primary);
+  const trimMat = makeToon(accent, { emissive:new THREE.Color(accent), emissiveIntensity:0.15 });
+  const darkMat = makeToon('#1a1410');
+  const skinMat = makeToon('#eafff1');
+  const metalMat = makeToon('#5a4530');
+  const aoMat = new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:0.16 });
+
+  const g = new THREE.Group();
+  g.scale.setScalar(scale);
+
+  // piernas
+  const legGeo = new THREE.CylinderGeometry(0.11,0.13,0.62,10);
+  [-0.16,0.16].forEach(dx=>{
+    const leg = new THREE.Mesh(legGeo, darkMat);
+    leg.position.set(dx, 0.31, 0);
+    leg.castShadow = true;
+    addPart(g, leg);
+  });
+
+  // torso
+  const torsoGeo = new THREE.CylinderGeometry(0.34,0.3,0.62,12);
+  const torso = new THREE.Mesh(torsoGeo, bodyMat);
+  torso.position.y = 0.95;
+  torso.castShadow = true;
+  addPart(g, torso);
+
+  // sombra de contacto en la cintura (falso AO, da definición al "unir" piezas)
+  const waistAO = new THREE.Mesh(new THREE.TorusGeometry(0.315,0.03,8,20), aoMat);
+  waistAO.rotation.x = Math.PI/2;
+  waistAO.position.y = 0.645;
+  g.add(waistAO);
+
+  // fajín
+  const beltGeo = new THREE.CylinderGeometry(0.345,0.345,0.09,12);
+  const belt = new THREE.Mesh(beltGeo, trimMat);
+  belt.position.y = 0.68;
+  addPart(g, belt);
+
+  // brazos
+  const armGeo = new THREE.CylinderGeometry(0.09,0.1,0.5,8);
+  [-0.42,0.42].forEach(dx=>{
+    const arm = new THREE.Mesh(armGeo, bodyMat);
+    arm.position.set(dx, 0.98, 0);
+    arm.rotation.z = dx<0 ? 0.12 : -0.12;
+    arm.castShadow = true;
+    addPart(g, arm);
+  });
+
+  // sombra de contacto en el cuello
+  const neckAO = new THREE.Mesh(new THREE.TorusGeometry(0.2,0.035,8,16), aoMat);
+  neckAO.rotation.x = Math.PI/2;
+  neckAO.position.y = 1.345;
+  g.add(neckAO);
+
+  // cabeza
+  const headGeo = new THREE.SphereGeometry(0.27, 16, 14);
+  const head = new THREE.Mesh(headGeo, skinMat);
+  head.position.y = 1.58;
+  head.castShadow = true;
+  addPart(g, head);
+
+  // ojos brillantes (con el color de acento)
+  const eyeGeo = new THREE.SphereGeometry(0.028, 8, 8);
+  const eyeMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(accent) });
+  [-0.09,0.09].forEach(dx=>{
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(dx, 1.6, 0.245);
+    g.add(eye);
+  });
+
+  // cejas: dan personalidad y varían ligeramente según la clase
+  const browAngle = CLASS_BROW_ANGLE[character.classId] ?? 0.15;
+  const browGeo = new THREE.BoxGeometry(0.085,0.018,0.02);
+  [-0.09,0.09].forEach(dx=>{
+    const brow = new THREE.Mesh(browGeo, darkMat.clone());
+    brow.position.set(dx, 1.655, 0.235);
+    brow.rotation.z = dx<0 ? browAngle : -browAngle;
+    g.add(brow);
+  });
+
+  buildClassAccessories(g, character.classId, { bodyMat, trimMat, darkMat, skinMat, metalMat, accent });
+  buildArmorAccessories(g, { accent });
+  buildExtraBaseWeapons(g, character.baseWeapons, character.classId, { bodyMat, trimMat, darkMat, skinMat, metalMat, accent });
+  buildExtraWeapons(g, character.weapons, { bodyMat, trimMat, darkMat, skinMat, metalMat, accent });
+
+  g.traverse(o=>{ if(o.isMesh && o.material!==outlineMat && o.material!==aoMat) o.receiveShadow = true; });
+  charGroup.add(g);
+}
+
+function buildClassAccessories(g, classId, mats){
+  const { bodyMat, trimMat, darkMat, skinMat, metalMat, accent } = mats;
+
+  if(classId==='ninja'){
+    // banda / máscara sobre los ojos
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.275,0.275,0.11,16,1,true,-0.5,2.14), darkMat);
+    band.position.y = 1.585;
+    addPart(g, band);
+    // cola de la banda
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.24,0.02), bodyMat);
+    tail.position.set(0.28,1.5,-0.12);
+    tail.rotation.z = -0.4;
+    addPart(g, tail);
+    // funda de shurikens en la cadera, con las puntas asomando (antes el
+    // Ninja era el único sin ningún arma visible sobre el modelo)
+    const pouch = new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.075,0.1,10), metalMat);
+    pouch.position.set(0.34, 0.72, 0.16);
+    addPart(g, pouch);
+    [0,1,2].forEach(i=>{
+      const star = buildShurikenMesh(0.075, trimMat);
+      star.position.set(0.33+i*0.02, 0.79+i*0.01, 0.16);
+      star.rotation.z = Math.PI/4 + i*0.35;
+      star.rotation.x = 0.3;
+      addPart(g, star, true);
+    });
+  }
+
+  else if(classId==='oni'){
+    // (clase retirada de la selección; se conserva solo por compatibilidad
+    // con personajes guardados de versiones anteriores)
+    const hornGeo = new THREE.ConeGeometry(0.045,0.26,8);
+    [-0.14,0.14].forEach(dx=>{
+      const horn = new THREE.Mesh(hornGeo, skinMat.clone());
+      horn.position.set(dx,1.86,0);
+      horn.rotation.z = dx<0 ? 0.35 : -0.35;
+      addPart(g, horn);
+    });
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.32,0.22,12), makeToon('#e8d9a8'));
+    skirt.position.y = 0.63;
+    addPart(g, skirt);
+    const club = new THREE.Group();
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.65,8), metalMat);
+    const head2 = new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.22,10), metalMat);
+    head2.position.y = 0.42;
+    addPart(club, handle);
+    addPart(club, head2);
+    club.position.set(0.5, 1.15, -0.15);
+    club.rotation.z = 0.5;
+    club.rotation.x = 0.2;
+    g.add(club);
+  }
+
+  else if(classId==='arquero'){
+    // capucha
+    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.3,0.3,14,1,true), new THREE.MeshToonMaterial({color:0xeee6cf, side:THREE.DoubleSide, gradientMap:toonGradient}));
+    hood.position.y = 1.72;
+    addPart(g, hood);
+    // arco (arco parcial)
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.34,0.018,8,20,Math.PI*1.15), metalMat);
+    bow.position.set(0.46,0.95,0.1);
+    bow.rotation.y = Math.PI/2;
+    addPart(g, bow, true); // pieza fina: sin contorno para no verse abultada
+    // aljaba
+    const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.42,8), metalMat);
+    quiver.position.set(-0.28,1.2,-0.14);
+    quiver.rotation.z = 0.3;
+    addPart(g, quiver);
+    // correa de la aljaba cruzando el pecho
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.04,0.62,0.02), trimMat);
+    strap.position.set(0.05,1.0,0.05);
+    strap.rotation.z = 0.55;
+    addPart(g, strap, true);
+  }
+
+  else if(classId==='monje'){
+    // túnica amplia (reemplaza piernas visualmente con una falda)
+    const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.36,0.46,0.66,12), bodyMat);
+    robe.position.y = 0.55;
+    addPart(g, robe);
+    // bastón alto
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.028,0.028,1.5,8), metalMat);
+    staff.position.set(0.42,0.95,0);
+    addPart(g, staff, true);
+    const staffTop = new THREE.Mesh(new THREE.TorusGeometry(0.08,0.02,8,16), trimMat);
+    staffTop.position.set(0.42,1.72,0);
+    addPart(g, staffTop, true);
+    // cuentas de meditación
+    const beads = new THREE.Mesh(new THREE.TorusGeometry(0.11,0.018,8,16,Math.PI), trimMat);
+    beads.position.set(0,1.42,0.2);
+    beads.rotation.x = Math.PI*0.35;
+    addPart(g, beads, true);
+  }
+
+  else if(classId==='samurai'){
+    // kabuto con cuernos curvos
+    const kabuto = new THREE.Mesh(new THREE.SphereGeometry(0.29,16,10,0,Math.PI*2,0,Math.PI*0.62), darkMat);
+    kabuto.position.y = 1.6;
+    addPart(g, kabuto);
+    const hornGeo2 = new THREE.ConeGeometry(0.03,0.32,6);
+    [-0.15,0.15].forEach(dx=>{
+      const horn = new THREE.Mesh(hornGeo2, trimMat);
+      horn.position.set(dx,1.92,0.02);
+      horn.rotation.z = dx<0 ? 0.55 : -0.55;
+      addPart(g, horn, true);
+    });
+    // hombreras
+    [-0.44,0.44].forEach(dx=>{
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.16,0.08,0.2), darkMat);
+      pad.position.set(dx,1.25,0);
+      addPart(g, pad);
+    });
+    // katana envainada
+    const saya = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.62,0.05), metalMat);
+    saya.position.set(-0.46,0.85,0.08);
+    saya.rotation.z = 0.5;
+    addPart(g, saya);
+    const tsuba = new THREE.Mesh(new THREE.TorusGeometry(0.045,0.012,8,12), trimMat);
+    tsuba.position.set(-0.32,1.12,0.08);
+    tsuba.rotation.y = Math.PI/2;
+    addPart(g, tsuba, true);
+  }
+}
+
+// Añade geometría de armadura sobre el personaje ya construido, pieza por
+// pieza, según el nivel de protección elegido en cada una (o ninguna).
+// Cuanto más pesada la pieza, más grande, más oscura y más metálica se ve.
+// Las 5 armas adicionales de pago también se reflejan sobre el modelo,
+// cada una anclada en un punto distinto del cinturón para que, si se llevan
+// varias a la vez, no se amontonen unas sobre otras.
+// Dibuja, en la espalda, versiones simplificadas de las armas base que se
+// hayan comprado ADEMÁS de la propia de la clase (esa ya se dibuja en
+// buildClassAccessories, en su posición habitual al frente).
+function buildExtraBaseWeapons(g, baseWeapons, classId, mats){
+  const { trimMat, darkMat, metalMat } = mats;
+  const extras = baseWeapons.filter(id=>id!==classId);
+
+  extras.forEach(id=>{
+    if(id==='ninja'){
+      const pouch = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.09,8), metalMat);
+      pouch.position.set(-0.34, 0.7, -0.22);
+      addPart(g, pouch);
+      const star = buildShurikenMesh(0.065, trimMat);
+      star.position.set(-0.34, 0.76, -0.22);
+      star.rotation.z = Math.PI/4;
+      star.rotation.x = 0.3;
+      addPart(g, star, true);
+    }
+    else if(id==='arquero'){
+      const bow = new THREE.Mesh(new THREE.TorusGeometry(0.28,0.015,8,18,Math.PI*1.1), metalMat);
+      bow.position.set(0.1, 1.25, -0.28);
+      bow.rotation.z = Math.PI/2;
+      addPart(g, bow, true);
+      const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.34,8), darkMat);
+      quiver.position.set(-0.12, 1.15, -0.26);
+      quiver.rotation.z = 0.25;
+      addPart(g, quiver);
+    }
+    else if(id==='monje'){
+      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,1.1,8), metalMat);
+      staff.position.set(0.18, 1.0, -0.28);
+      staff.rotation.z = 0.12;
+      addPart(g, staff, true);
+      const cap = new THREE.Mesh(new THREE.TorusGeometry(0.06,0.014,8,14), trimMat);
+      cap.position.set(0.24, 1.52, -0.28);
+      addPart(g, cap, true);
+    }
+    else if(id==='samurai'){
+      const saya = new THREE.Mesh(new THREE.BoxGeometry(0.042,0.5,0.042), metalMat);
+      saya.position.set(0.4, 0.82, -0.16);
+      saya.rotation.z = -0.45;
+      addPart(g, saya);
+      const tsuba = new THREE.Mesh(new THREE.TorusGeometry(0.038,0.01,8,12), trimMat);
+      tsuba.position.set(0.3, 1.04, -0.16);
+      tsuba.rotation.y = Math.PI/2;
+      addPart(g, tsuba, true);
+    }
+  });
+}
+
+function buildExtraWeapons(g, weapons, mats){
+  const { trimMat, darkMat, metalMat } = mats;
+
+  if(weapons.includes('cadena')){
+    // cadena enrollada con una pequeña hoz colgando, cadera trasera izquierda
+    for(let i=0;i<3;i++){
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.085,0.016,6,14), metalMat);
+      coil.position.set(-0.34, 0.62+i*0.05, -0.2);
+      coil.rotation.x = Math.PI/2;
+      addPart(g, coil, true);
+    }
+    const sickle = new THREE.Mesh(new THREE.TorusGeometry(0.075,0.016,6,12,Math.PI*1.2), trimMat);
+    sickle.position.set(-0.34, 0.44, -0.2);
+    sickle.rotation.z = 0.6;
+    addPart(g, sickle, true);
+  }
+
+  if(weapons.includes('humo')){
+    // esfera oscura con mecha brillante, centro trasero del cinturón
+    const bomb = new THREE.Mesh(new THREE.SphereGeometry(0.075,12,10), darkMat);
+    bomb.position.set(0.05, 0.7, -0.34);
+    addPart(g, bomb);
+    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.009,0.009,0.05,6), metalMat);
+    fuse.position.set(0.05, 0.765, -0.34);
+    addPart(g, fuse, true);
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.016,8,8), new THREE.MeshBasicMaterial({color:0xfacc15}));
+    spark.position.set(0.05, 0.79, -0.34);
+    g.add(spark);
+  }
+
+  if(weapons.includes('red')){
+    // bolsa enrollada, cadera trasera derecha
+    const bag = new THREE.Mesh(new THREE.SphereGeometry(0.09,10,8), makeToon('#a88a5a'));
+    bag.scale.set(1,0.85,1);
+    bag.position.set(0.3, 0.7, -0.3);
+    addPart(g, bag);
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.05,0.011,6,12), metalMat);
+    tie.position.set(0.3, 0.77, -0.3);
+    tie.rotation.x = Math.PI/2;
+    addPart(g, tie, true);
+  }
+}
+
+function buildArmorAccessories(g, mats){
+  const armor = character.armor || {};
+
+  function armorMat(level){
+    const info = armorLevelInfo(level) || { color:'#5a4530', bulk:0 };
+    return makeToon(info.color, { emissive:new THREE.Color(mats.accent), emissiveIntensity: 0.05 + (info.bulk||0)*0.014 });
+  }
+
+  const casco = armor.casco;
+  if(casco){
+    const info = armorLevelInfo(casco);
+    const scale = 1 + (info.bulk||0)*0.022;
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.3*scale,14,10,0,Math.PI*2,0,Math.PI*0.58), armorMat(casco));
+    helm.position.y = 1.635;
+    addPart(g, helm);
+  }
+
+  const torso = armor.torso;
+  if(torso){
+    const info = armorLevelInfo(torso);
+    const scale = 1 + (info.bulk||0)*0.018;
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.36*scale,0.33*scale,0.42,12), armorMat(torso));
+    plate.position.y = 1.02;
+    addPart(g, plate);
+  }
+
+  const brazos = armor.brazos;
+  if(brazos){
+    const info = armorLevelInfo(brazos);
+    const r = 0.1 + (info.bulk||0)*0.006;
+    [-0.42,0.42].forEach(dx=>{
+      const brace = new THREE.Mesh(new THREE.CylinderGeometry(r,r,0.22,8), armorMat(brazos));
+      brace.position.set(dx,0.82,0);
+      addPart(g, brace, true);
+    });
+  }
+
+  const piernas = armor.piernas;
+  if(piernas){
+    const info = armorLevelInfo(piernas);
+    const r = 0.135 + (info.bulk||0)*0.006;
+    [-0.16,0.16].forEach(dx=>{
+      const greave = new THREE.Mesh(new THREE.CylinderGeometry(r,r,0.32,10), armorMat(piernas));
+      greave.position.set(dx,0.32,0);
+      addPart(g, greave, true);
+    });
+  }
+
+  const botas = armor.botas;
+  if(botas){
+    const info = armorLevelInfo(botas);
+    const s = 0.12 + (info.bulk||0)*0.006;
+    [-0.16,0.16].forEach(dx=>{
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(s*1.7,0.15,s*2.1), armorMat(botas));
+      boot.position.set(dx,0.06,0.03);
+      addPart(g, boot);
+    });
+  }
+}
+
+// ============================================================
+// Interfaz
+// ============================================================
+function buildClassGrid(){
+  const grid = $('classGrid');
+  grid.innerHTML = '';
+  CLASSES.forEach(c=>{
+    const btn = document.createElement('div');
+    btn.className = 'class-btn' + (c.id===character.classId ? ' active' : '');
+    btn.innerHTML = `<span class="icon">${c.icon}</span><span class="label">${c.name}</span>`;
+    btn.addEventListener('click', ()=>{
+      character.classId = c.id;
+      buildClassGrid();
+      updateClassDesc();
+      renderAllPC();
+      rebuildCharacter();
+    });
+    grid.appendChild(btn);
+  });
+}
+function updateClassDesc(){
+  const c = CLASSES.find(x=>x.id===character.classId);
+  $('classDesc').textContent = c ? c.desc : '';
+}
+
+function buildSwatchRow(containerId, colors, currentKey){
+  const row = $(containerId);
+  row.innerHTML = '';
+  colors.forEach(hex=>{
+    const sw = document.createElement('div');
+    sw.className = 'swatch' + (character[currentKey].toLowerCase()===hex.toLowerCase() ? ' active' : '');
+    sw.style.background = hex;
+    sw.addEventListener('click', ()=>{
+      character[currentKey] = hex;
+      buildSwatchRow(containerId, colors, currentKey);
+      rebuildCharacter();
+    });
+    row.appendChild(sw);
+  });
+  // selector de color personalizado
+  const custom = document.createElement('label');
+  custom.className = 'swatch-custom';
+  custom.style.background = 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)';
+  custom.title = 'Color personalizado';
+  const input = document.createElement('input');
+  input.type = 'color';
+  input.value = character[currentKey];
+  input.addEventListener('input', ()=>{
+    character[currentKey] = input.value;
+    buildSwatchRow(containerId, colors, currentKey);
+    rebuildCharacter();
+  });
+  custom.appendChild(input);
+  row.appendChild(custom);
+}
+
+function buildBuildRow(){
+  const row = $('buildRow');
+  row.innerHTML = '';
+  BUILDS.forEach(b=>{
+    const btn = document.createElement('div');
+    btn.className = 'build-btn' + (b.id===character.build ? ' active' : '');
+    btn.textContent = b.name;
+    btn.addEventListener('click', ()=>{
+      character.build = b.id;
+      buildBuildRow();
+      rebuildCharacter();
+    });
+    row.appendChild(btn);
+  });
+}
+
+// ---------------- Arma gratis de la clase ----------------
+function renderWeaponBox(){
+  const w = CLASS_WEAPONS[character.classId];
+  const box = $('weaponBox');
+  if(!w){ box.innerHTML=''; return; }
+  box.innerHTML = `
+    <div class="w-icon">${w.icon}</div>
+    <div>
+      <div class="w-name">${w.name}</div>
+      <div class="w-type">${w.type}</div>
+      <div class="w-desc">${w.desc}</div>
+    </div>
+    <div class="w-free-tag">Gratis</div>
+  `;
+}
+
+// Tienda de armas base: la de tu propia clase ya la tienes gratis (se
+// muestra marcada e intocable); las otras tres se pueden comprar aparte.
+function renderBaseWeaponsList(){
+  const list = $('baseWeaponsList');
+  list.innerHTML = '';
+  const remaining = getRemainingPC();
+  BASE_WEAPONS_CATALOG.forEach(item=>{
+    const isFree = item.id===character.classId;
+    const owned = isFree || character.baseWeapons.includes(item.id);
+    const canAfford = owned || remaining>=item.cost;
+    const row = document.createElement('div');
+    row.className = 'shop-item' + (owned?' owned':'') + (canAfford?'':' disabled') + (isFree?' free-locked':'');
+    row.innerHTML = `
+      <div class="s-icon">${item.icon}</div>
+      <div class="s-info">
+        <div class="s-name">${item.name}<span class="s-cost">${isFree?'Incluida':item.cost+' PC'}</span></div>
+        <div class="s-desc">${item.desc}</div>
+      </div>
+      <div class="s-check">${owned?'✓':''}</div>
+    `;
+    if(!isFree){
+      row.addEventListener('click', ()=>{
+        if(owned){
+          character.baseWeapons = character.baseWeapons.filter(id=>id!==item.id);
+        } else {
+          if(getRemainingPC() < item.cost) return;
+          character.baseWeapons = character.baseWeapons.concat(item.id);
+        }
+        renderAllPC();
+        rebuildCharacter();
+      });
+    }
+    list.appendChild(row);
+  });
+}
+
+// ---------------- Puntos de Creación: cálculo y tienda ----------------
+function getArmorCost(){
+  return ARMOR_PARTS.reduce((sum,part)=>{
+    const info = armorLevelInfo(character.armor[part.id]);
+    return sum + (info ? info.cost : 0);
+  }, 0);
+}
+function getSpentPC(){
+  const livesCost = character.extraLives * LIFE_COST;
+  const equipCost = character.equipment.reduce((sum,id)=>{
+    const item = EQUIPMENT_CATALOG.find(e=>e.id===id);
+    return sum + (item ? item.cost : 0);
+  }, 0);
+  const weaponsCost = character.weapons.reduce((sum,id)=>{
+    const item = EXTRA_WEAPONS_CATALOG.find(w=>w.id===id);
+    return sum + (item ? item.cost : 0);
+  }, 0);
+  const baseWeaponsCost = character.baseWeapons.reduce((sum,id)=>{
+    if(id===character.classId) return sum; // la de tu clase es gratis, no se cobra aunque aparezca en la lista
+    const item = BASE_WEAPONS_CATALOG.find(w=>w.id===id);
+    return sum + (item ? item.cost : 0);
+  }, 0);
+  const abilityCost = character.abilities.reduce((sum,id)=>{
+    const item = ABILITIES_CATALOG.find(a=>a.id===id);
+    return sum + (item ? item.cost : 0);
+  }, 0);
+  const coinsCost = (character.coinsPC || 0); // cada PC en monedas cuesta 1 PC
+  return livesCost + equipCost + weaponsCost + baseWeaponsCost + abilityCost + getArmorCost() + coinsCost;
+}
+function getRemainingPC(){
+  return PC_TOTAL - getSpentPC();
+}
+
+function renderPCBalance(){
+  const remaining = getRemainingPC();
+  character.spentPC = getSpentPC(); // se guarda con el personaje (para las monedas del mundo)
+  const pct = clampPct(remaining/PC_TOTAL*100);
+  $('pcBarFill').style.width = pct + '%';
+  $('pcBalanceText').innerHTML = `<span style="color:${remaining<=0?'var(--gold)':'inherit'}">${remaining}</span> <span class="dim">/ ${PC_TOTAL} PC disponibles</span>`;
+}
+function clampPct(v){ return Math.max(0, Math.min(100, v)); }
+
+function renderLives(){
+  const total = BASE_LIVES + character.extraLives;
+  $('livesDisplay').textContent = '❤️'.repeat(total);
+  $('livesMinus').disabled = character.extraLives<=0;
+  $('livesPlus').disabled = character.extraLives>=MAX_EXTRA_LIVES || getRemainingPC()<LIFE_COST;
+}
+
+function renderCoins(){
+  // monedas con las que empiezas en el mundo = total de PC gastados × 10
+  const totalCoins = getSpentPC() * COINS_PER_PC;
+  $('coinsDisplay').textContent = '🪙 ' + totalCoins;
+  $('coinsMinus').disabled = (character.coinsPC||0) <= 0;
+  $('coinsPlus').disabled = (character.coinsPC||0) >= MAX_COINS_PC || getRemainingPC() < 1;
+}
+
+function renderShopList(containerId, catalog, key){
+  const list = $(containerId);
+  list.innerHTML = '';
+  const remaining = getRemainingPC();
+  catalog.forEach(item=>{
+    const owned = character[key].includes(item.id);
+    const canAfford = owned || remaining>=item.cost;
+    const row = document.createElement('div');
+    row.className = 'shop-item' + (owned?' owned':'') + (canAfford?'':' disabled');
+    row.innerHTML = `
+      <div class="s-icon">${item.icon}</div>
+      <div class="s-info">
+        <div class="s-name">${item.name}<span class="s-cost">${item.cost} PC</span></div>
+        <div class="s-desc">${item.desc}</div>
+      </div>
+      <div class="s-check">${owned?'✓':''}</div>
+    `;
+    row.addEventListener('click', ()=>{
+      if(owned){
+        character[key] = character[key].filter(id=>id!==item.id);
+      } else {
+        if(getRemainingPC() < item.cost) return; // sin puntos suficientes
+        character[key] = character[key].concat(item.id);
+      }
+      renderAllPC();
+      if(key==='weapons' || key==='baseWeapons') rebuildCharacter(); // se reflejan en el aspecto
+    });
+    list.appendChild(row);
+  });
+}
+
+// ---------------- Armadura por partes: selector de nivel ----------------
+function renderArmorList(){
+  const container = $('armorList');
+  container.innerHTML = '';
+  const remaining = getRemainingPC();
+  ARMOR_PARTS.forEach(part=>{
+    const current = character.armor[part.id];
+    const currentCost = current ? armorLevelInfo(current).cost : 0;
+    const budgetForThisPart = remaining + currentCost;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'armor-part';
+    const labelRow = document.createElement('div');
+    labelRow.className = 'ap-label';
+    labelRow.innerHTML = `<span>${part.icon}</span><span>${part.name}</span>`;
+    wrap.appendChild(labelRow);
+
+    const row = document.createElement('div');
+    row.className = 'armor-row';
+    const options = [{ id:null, name:'Ninguna', cost:0 }].concat(ARMOR_LEVELS);
+    options.forEach(opt=>{
+      const isActive = current===opt.id;
+      const affordable = isActive || opt.id===null || budgetForThisPart>=opt.cost;
+      const btn = document.createElement('div');
+      btn.className = 'armor-btn' + (isActive?' active':'') + (affordable?'':' disabled');
+      btn.textContent = opt.id===null ? 'Ninguna' : `${opt.name} (${opt.cost} PC)`;
+      btn.addEventListener('click', ()=>{
+        if(!affordable) return;
+        character.armor[part.id] = opt.id;
+        renderAllPC();
+        rebuildCharacter();
+      });
+      row.appendChild(btn);
+    });
+    wrap.appendChild(row);
+    container.appendChild(wrap);
+  });
+}
+
+function renderAllPC(){
+  scheduleAutosave();
+  renderWeaponBox();
+  renderBaseWeaponsList();
+  renderPCBalance();
+  renderLives();
+  renderCoins();
+  renderArmorList();
+  renderShopList('equipmentList', EQUIPMENT_CATALOG, 'equipment');
+  renderShopList('weaponsList', EXTRA_WEAPONS_CATALOG, 'weapons');
+  renderShopList('abilitiesList', ABILITIES_CATALOG, 'abilities');
+}
+
+$('livesMinus').addEventListener('click', ()=>{
+  if(character.extraLives>0){ character.extraLives--; renderAllPC(); }
+});
+$('livesPlus').addEventListener('click', ()=>{
+  if(character.extraLives<MAX_EXTRA_LIVES && getRemainingPC()>=LIFE_COST){
+    character.extraLives++; renderAllPC();
+  }
+});
+$('coinsMinus').addEventListener('click', ()=>{
+  if((character.coinsPC||0)>0){ character.coinsPC--; renderAllPC(); }
+});
+$('coinsPlus').addEventListener('click', ()=>{
+  if((character.coinsPC||0)<MAX_COINS_PC && getRemainingPC()>=1){
+    character.coinsPC = (character.coinsPC||0) + 1; renderAllPC();
+  }
+});
+
+function randomize(){
+  const c = CLASSES[Math.floor(Math.random()*CLASSES.length)];
+  character.classId = c.id;
+  character.primary = PRIMARY_SWATCHES[Math.floor(Math.random()*PRIMARY_SWATCHES.length)];
+  character.accent = ACCENT_SWATCHES[Math.floor(Math.random()*ACCENT_SWATCHES.length)];
+  character.build = BUILDS[Math.floor(Math.random()*BUILDS.length)].id;
+  character.extraLives = 0;
+  character.coinsPC = 0;
+  character.equipment = [];
+  character.weapons = [];
+  character.baseWeapons = [];
+  character.abilities = [];
+  character.armor = { casco:null, torso:null, brazos:null, piernas:null, botas:null };
+  buildClassGrid();
+  updateClassDesc();
+  buildSwatchRow('primarySwatches', PRIMARY_SWATCHES, 'primary');
+  buildSwatchRow('accentSwatches', ACCENT_SWATCHES, 'accent');
+  buildBuildRow();
+  renderAllPC();
+  rebuildCharacter();
+}
+
+// ---------------- Guardado ----------------
+async function saveCharacter(){
+  const payload = JSON.stringify(character);
+  let mode = 'none';
+  // Guardamos en window.storage SI existe, pero sin devolvernos aún: si el
+  // creador y el mundo se abren como dos artefactos/archivos separados,
+  // cada uno puede tener su propio window.storage aislado del otro. Por
+  // eso escribimos SIEMPRE también en localStorage (que si comparten
+  // origen, sí es visible entre ambos), en vez de tratarlo como un
+  // respaldo exclusivo que solo se usa cuando window.storage no existe.
+  if(window.storage){
+    try{ await window.storage.set(SAVE_KEY, payload, false); mode = 'cloud'; }
+    catch(e){ /* seguimos igualmente con el guardado local */ }
+  }
+  try{
+    localStorage.setItem(SAVE_KEY, payload);
+    if(mode==='none') mode = 'local';
+  }catch(e){ /* ignorar */ }
+  return mode;
+}
+
+// Guardado automático: cada cambio (clase, color, compra...) dispara este
+// aviso con un pequeño retraso, para no depender de que el jugador recuerde
+// pulsar "Confirmar personaje" antes de irse a explorar el mundo.
+let autosaveTimer = null;
+function scheduleAutosave(){
+  if(autosaveTimer) clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(()=>{ saveCharacter(); }, 400);
+}
+async function loadCharacter(){
+  let raw = null;
+  if(window.storage){
+    try{
+      const res = await window.storage.get(SAVE_KEY, false);
+      if(res && res.value) raw = res.value;
+    }catch(e){ /* no hay partida guardada via window.storage */ }
+  }
+  if(raw===null){
+    try{ raw = localStorage.getItem(SAVE_KEY); }catch(e){ /* ignorar */ }
+  }
+  if(raw){
+    try{
+      const data = JSON.parse(raw);
+      character = Object.assign(character, data);
+      if(!CLASSES.some(c=>c.id===character.classId)){
+        character.classId = 'ninja'; // la clase guardada ya no está disponible (p. ej. Oni)
+      }
+      // saneamos los campos del sistema de PC por si vienen de una versión anterior o corrupta
+      if(typeof character.extraLives!=='number' || character.extraLives<0) character.extraLives = 0;
+      character.extraLives = Math.min(character.extraLives, MAX_EXTRA_LIVES);
+      if(typeof character.coinsPC!=='number' || character.coinsPC<0) character.coinsPC = 0;
+      character.coinsPC = Math.min(Math.floor(character.coinsPC), MAX_COINS_PC);
+      if(!Array.isArray(character.equipment)) character.equipment = [];
+      character.equipment = character.equipment.filter(id=>EQUIPMENT_CATALOG.some(e=>e.id===id));
+      if(!Array.isArray(character.weapons)) character.weapons = [];
+      character.weapons = character.weapons.filter(id=>EXTRA_WEAPONS_CATALOG.some(w=>w.id===id));
+      if(!Array.isArray(character.baseWeapons)) character.baseWeapons = [];
+      character.baseWeapons = character.baseWeapons.filter(id=>BASE_WEAPONS_CATALOG.some(w=>w.id===id));
+      if(!Array.isArray(character.abilities)) character.abilities = [];
+      character.abilities = character.abilities.filter(id=>ABILITIES_CATALOG.some(a=>a.id===id));
+      if(!character.armor || typeof character.armor!=='object') character.armor = {};
+      ARMOR_PARTS.forEach(part=>{
+        const lvl = character.armor[part.id];
+        if(!ARMOR_LEVELS.some(l=>l.id===lvl)) character.armor[part.id] = null;
+      });
+      // si por alguna razón el total gastado supera el presupuesto, recortamos en orden:
+      // vidas extra, luego armas adicionales, luego armadura, luego equipo y habilidades
+      while(getSpentPC() > PC_TOTAL && (character.coinsPC||0)>0){ character.coinsPC--; }
+      while(getSpentPC() > PC_TOTAL && character.extraLives>0){ character.extraLives--; }
+      while(getSpentPC() > PC_TOTAL && character.baseWeapons.length>0){ character.baseWeapons.pop(); }
+      while(getSpentPC() > PC_TOTAL && character.weapons.length>0){ character.weapons.pop(); }
+      while(getSpentPC() > PC_TOTAL && ARMOR_PARTS.some(part=>character.armor[part.id])){
+        const part = ARMOR_PARTS.find(part=>character.armor[part.id]);
+        character.armor[part.id] = null;
+      }
+      while(getSpentPC() > PC_TOTAL && character.equipment.length>0){ character.equipment.pop(); }
+      while(getSpentPC() > PC_TOTAL && character.abilities.length>0){ character.abilities.pop(); }
+    }catch(e){ /* datos corruptos, se ignoran */ }
+  }
+}
+
+// ---------------- Cableado de eventos ----------------
+$('nameInput').addEventListener('input', e=>{
+  character.name = e.target.value.slice(0,16);
+  scheduleAutosave();
+});
+
+$('btnRandom').addEventListener('click', randomize);
+
+$('btnConfirm').addEventListener('click', async ()=>{
+  character.name = $('nameInput').value.trim() || 'Ren';
+  const cls = CLASSES.find(c=>c.id===character.classId);
+  const weapon = CLASS_WEAPONS[character.classId];
+  $('confirmName').textContent = character.name;
+  $('confirmClass').textContent = cls ? cls.name.toUpperCase() : '';
+
+  const totalLives = BASE_LIVES + character.extraLives;
+  const equipNames = character.equipment.map(id=>EQUIPMENT_CATALOG.find(e=>e.id===id)?.name).filter(Boolean);
+  const extraWeaponNames = character.weapons.map(id=>EXTRA_WEAPONS_CATALOG.find(w=>w.id===id)?.name).filter(Boolean);
+  const extraBaseWeaponNames = character.baseWeapons
+    .filter(id=>id!==character.classId)
+    .map(id=>BASE_WEAPONS_CATALOG.find(w=>w.id===id)?.name).filter(Boolean);
+  const abilityNames = character.abilities.map(id=>ABILITIES_CATALOG.find(a=>a.id===id)?.name).filter(Boolean);
+  const armorNames = ARMOR_PARTS.map(part=>{
+    const info = armorLevelInfo(character.armor[part.id]);
+    return info ? `${part.name} (${info.name})` : null;
+  }).filter(Boolean);
+  const allWeapons = [weapon ? `${weapon.name} (gratis)` : null].concat(extraBaseWeaponNames).concat(extraWeaponNames).filter(Boolean);
+  $('confirmSummary').innerHTML = `
+    <div><b>Vidas:</b> ${totalLives}</div>
+    <div><b>Armas:</b> ${allWeapons.length ? allWeapons.join(', ') : '—'}</div>
+    <div><b>Armadura:</b> ${armorNames.length ? armorNames.join(', ') : 'ninguna'}</div>
+    <div><b>Equipo:</b> ${equipNames.length ? equipNames.join(', ') : 'ninguno'}</div>
+    <div><b>Habilidades:</b> ${abilityNames.length ? abilityNames.join(', ') : 'ninguna'}</div>
+    <div><b>Monedas de inicio:</b> ${getSpentPC() * COINS_PER_PC} 🪙</div>
+    <div><b>PC gastados:</b> ${getSpentPC()} / ${PC_TOTAL}</div>
+  `;
+
+  $('saveStatus').textContent = 'Guardando...';
+  $('confirmOverlay').classList.add('show');
+  const mode = await saveCharacter();
+  $('saveStatus').textContent = mode==='cloud'
+    ? '💾 Personaje guardado.'
+    : mode==='local'
+      ? '💾 Personaje guardado en este navegador.'
+      : '⚠️ No se pudo guardar; solo durará esta sesión.';
+});
+
+$('btnEditAgain').addEventListener('click', ()=>{
+  $('confirmOverlay').classList.remove('show');
+});
+
+// Además de guardarlo, mandamos el personaje directamente en la URL al
+// pasar al mundo. Es la vía más fiable: no depende de que window.storage
+// o localStorage se compartan entre los dos archivos (que pueden no
+// compartirse si Claude.ai los trata como artefactos independientes, o si
+// el navegador aísla el origen "file://" de cada uno).
+function goToWorld(meta){
+  const payload = encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(character)))));
+  // el MUNDO elegido viaja también en la URL (o "sin guardar" si no hay)
+  try{ if(!meta) sessionStorage.removeItem('ninja3d_current_world'); }catch(e){}
+  window.location.href = 'ninja-esmeralda-3d-mundo.html?char=' + payload + (meta ? '&world=' + NexoSave.encodeMeta(meta) : '&world=none');
+}
+
+$('btnGoWorld').addEventListener('click', async ()=>{
+  await saveCharacter(); // por si acaso funciona, lo guardamos también
+  openWorldOverlay();     // antes de entrar: ¿mundo nuevo o guardado?, tipo y cuenta
+});
+
+$('btnGoWorldTop').addEventListener('click', async ()=>{
+  await saveCharacter();
+  openWorldOverlay();
+});
+
+// ============================================================
+// NEXOSAVE · CUENTAS NEXORIA y mundos guardados (compartido por el creador y
+// el mundo). Las cuentas son PROPIAS del juego (usuario + contraseña), no de
+// Claude ni de ningún otro sitio, y viven en ESTE navegador:
+//  · Sin cuenta («Invitado») se guarda como siempre.
+//  · Con cuenta, cada usuario tiene sus propios mundos y progresos
+//    (desbloqueos, logros, conjuros…). Al crear la cuenta se copian a ella los
+//    del invitado.
+//  · Para llevar la cuenta a otro aparato: «Exportar cuenta» descarga un
+//    archivo .nexoria y en el otro aparato «Importar cuenta» lo carga.
+// La contraseña se guarda cifrada (huella SHA-256 con sal). Ojo: esto evita
+// despistes entre hermanos, no es una caja fuerte: quien use tu navegador
+// puede borrar los datos.
+// ============================================================
+function nxAccountSuffix(){ try{ const u = localStorage.getItem('nx_session'); return u ? '@' + u : ''; }catch(e){ return ''; } }
+const NexoSave = (function(){
+  const LS_ACC = 'nx_accounts_v1', LS_SES = 'nx_session', LS_CUR = 'ninja3d_current_world';
+  const lsGet = (k)=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } };
+  const lsSet = (k, v)=>{ try{ localStorage.setItem(k, v); return true; }catch(e){ return false; } };
+  const lsDel = (k)=>{ try{ localStorage.removeItem(k); }catch(e){} };
+  const listeners = [];
+  const emit = ()=>{ for(const f of listeners){ try{ f(status()); }catch(e){} } };
+  const keyOf = (name)=> String(name || '').trim().toLowerCase().replace(/[^a-z0-9ñáéíóúü_.-]/g, '').slice(0, 20);
+  function accounts(){ try{ const o = JSON.parse(lsGet(LS_ACC) || '{}'); return (o && typeof o === 'object') ? o : {}; }catch(e){ return {}; } }
+  function saveAccounts(o){ lsSet(LS_ACC, JSON.stringify(o)); }
+  function current(){ const u = lsGet(LS_SES); return (u && accounts()[u]) ? u : null; }
+  function status(){ const u = current(), a = u ? accounts()[u] : null; return { ready:true, account:u, name:a ? a.name : '', guest:!u }; }
+  const sfx = (acct)=> acct ? '@' + acct : '';
+  const idxKey = (acct)=> 'ninja3d_worlds_v1' + sfx(acct);
+  const worldKey = (acct, id)=> 'ninja3d_world_' + sfx(acct) + id;
+  const unlocksKey = (acct)=> 'ninja3d_unlocks_v1' + sfx(acct);
+  const charKey = (acct)=> 'ninja3d_character_v1' + sfx(acct);
+  // ---- contraseñas ----
+  async function hashPass(salt, pass){
+    const txt = salt + '|nexoria|' + pass;
+    try{
+      if(window.crypto && crypto.subtle){
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+    }catch(e){}
+    let h1 = 0x811c9dc5, h2 = 0x01000193;                     // (respaldo sin crypto.subtle)
+    for(let r=0;r<2000;r++) for(let i=0;i<txt.length;i++){ h1 = Math.imul(h1 ^ txt.charCodeAt(i), 16777619) >>> 0; h2 = Math.imul(h2 + txt.charCodeAt(i) + r, 2246822519) >>> 0; }
+    return 'f' + h1.toString(16) + h2.toString(16);
+  }
+  const newSalt = ()=> Array.from({ length:4 }, ()=> Math.floor(Math.random()*0xffffffff).toString(16).padStart(8, '0')).join('');
+  async function register(name, pass){
+    const k = keyOf(name);
+    if(k.length < 3) return { ok:false, why:'El usuario necesita al menos 3 letras o números.' };
+    if(String(pass || '').length < 4) return { ok:false, why:'La contraseña necesita al menos 4 caracteres.' };
+    const acc = accounts();
+    if(acc[k]) return { ok:false, why:'Ese usuario ya existe en este navegador. Entra con él o elige otro.' };
+    const salt = newSalt();
+    acc[k] = { name:String(name).trim().slice(0, 20), salt, hash:await hashPass(salt, pass), created:Date.now() };
+    saveAccounts(acc);
+    // tus mundos y progresos de invitado pasan (copiados) a la nueva cuenta
+    try{
+      const gi = lsGet(idxKey(null));
+      if(gi){ lsSet(idxKey(k), gi); for(const id of Object.keys(JSON.parse(gi) || {})){ const d = lsGet(worldKey(null, id)); if(d !== null) lsSet(worldKey(k, id), d); } }
+      const gu = lsGet(unlocksKey(null)); if(gu) lsSet(unlocksKey(k), gu);
+      const gc = lsGet(charKey(null)); if(gc) lsSet(charKey(k), gc);
+    }catch(e){}
+    lsSet(LS_SES, k); emit();
+    return { ok:true };
+  }
+  async function login(name, pass){
+    const k = keyOf(name), a = accounts()[k];
+    if(!a) return { ok:false, why:'No hay ninguna cuenta «' + String(name || '').trim() + '» en este navegador. Créala o impórtala.' };
+    if(await hashPass(a.salt, pass) !== a.hash) return { ok:false, why:'Contraseña incorrecta.' };
+    lsSet(LS_SES, k); emit();
+    return { ok:true };
+  }
+  function logout(){ lsDel(LS_SES); emit(); }
+  // ---- mundos ----
+  function localIndex(acct){ try{ const o = JSON.parse(lsGet(idxKey(acct)) || '{}'); return (o && typeof o === 'object') ? o : {}; }catch(e){ return {}; } }
+  function saveLocalIndex(acct, o){ return lsSet(idxKey(acct), JSON.stringify(o)); }
+  const newId = ()=> 'm' + Date.now().toString(36) + Math.floor(Math.random()*1e6).toString(36);
+  async function init(){ return status(); }
+  async function listWorlds(){
+    const acct = current();
+    return Object.entries(localIndex(acct)).map(([id, m]) => Object.assign({}, m, { id, store:'local', acct }))
+      .sort((a,b)=> (b.updated||0) - (a.updated||0));
+  }
+  function createWorld(name, type){
+    return { id:newId(), name:(String(name||'').trim().slice(0,40) || 'Mi mundo'), type: type === 'normal' ? 'normal' : 'libre', created:Date.now(), updated:Date.now(), store:'local', acct:current() };
+  }
+  const acctOf = (meta)=> (meta && meta.acct !== undefined) ? meta.acct : current();
+  async function saveWorld(meta, dataStr){
+    const acct = acctOf(meta);
+    const idx = localIndex(acct);
+    idx[meta.id] = { name:meta.name, type:meta.type, created:meta.created||Date.now(), updated:Date.now(), char:meta.char||'', size:(dataStr||'').length };
+    const ok = lsSet(worldKey(acct, meta.id), dataStr || '') && saveLocalIndex(acct, idx);
+    return ok ? 'local' : null;
+  }
+  async function loadWorld(meta){ return lsGet(worldKey(acctOf(meta), meta.id)); }
+  function localWorldKey(meta){ return worldKey(acctOf(meta), meta.id); }
+  async function deleteWorld(meta){ const acct = acctOf(meta); const idx = localIndex(acct); delete idx[meta.id]; saveLocalIndex(acct, idx); lsDel(worldKey(acct, meta.id)); }
+  // ---- perfil (personaje y progresos) ----
+  async function saveProfile(p){
+    const acct = current();
+    if(p.character) lsSet(charKey(acct), JSON.stringify(p.character));
+    if(p.unlocks) lsSet(unlocksKey(acct), JSON.stringify(p.unlocks));
+    return true;
+  }
+  async function loadProfile(){
+    const acct = current(), parse = (s)=>{ try{ return s ? JSON.parse(s) : null; }catch(e){ return null; } };
+    return { character:parse(lsGet(charKey(acct))), unlocks:parse(lsGet(unlocksKey(acct))) };
+  }
+  // ---- exportar / importar la cuenta (archivo .nexoria) ----
+  function exportData(){
+    const acct = current(); if(!acct) return null;
+    const a = accounts()[acct], idx = localIndex(acct), data = {};
+    for(const id of Object.keys(idx)){ const d = lsGet(worldKey(acct, id)); if(d !== null) data[id] = d; }
+    return JSON.stringify({ format:'nexoria-cuenta', v:1, exported:Date.now(), key:acct, name:a.name, salt:a.salt, hash:a.hash, created:a.created,
+      worlds:idx, data, unlocks:lsGet(unlocksKey(acct)) || null, character:lsGet(charKey(acct)) || null });
+  }
+  async function exportAccount(){
+    const txt = exportData(); if(!txt) return { ok:false, why:'Entra en tu cuenta para exportarla.' };
+    const filename = 'cuenta-' + current() + '.nexoria';
+    try{
+      if(window.claude && typeof window.claude.use === 'function'){
+        const dl = await window.claude.use('downloads');
+        if(dl){ await dl.save({ filename, data:new Blob([txt], { type:'application/json' }) }); return { ok:true }; }
+      }
+    }catch(e){ if(e && e.code === 'not_granted') return { ok:false, why:'Descarga cancelada.' }; }
+    try{
+      const url = URL.createObjectURL(new Blob([txt], { type:'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+      setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 1500);
+      return { ok:true };
+    }catch(e){ return { ok:false, why:'Este navegador no deja descargar el archivo.' }; }
+  }
+  function importAccount(txt){
+    let o = null; try{ o = JSON.parse(txt); }catch(e){}
+    if(!o || o.format !== 'nexoria-cuenta' || !o.key || !o.hash || !o.salt) return { ok:false, why:'Ese archivo no es una cuenta de Nexoria.' };
+    const k = keyOf(o.key); if(!k) return { ok:false, why:'Archivo de cuenta dañado.' };
+    const acc = accounts(), existed = !!acc[k];
+    acc[k] = { name:o.name || k, salt:o.salt, hash:o.hash, created:o.created || Date.now() };
+    saveAccounts(acc);
+    const idx = localIndex(k);
+    for(const [id, m] of Object.entries(o.worlds || {})){
+      const mine = idx[id];
+      if(!mine || (m.updated||0) >= (mine.updated||0)){ idx[id] = m; if(o.data && typeof o.data[id] === 'string') lsSet(worldKey(k, id), o.data[id]); }
+    }
+    saveLocalIndex(k, idx);
+    if(o.unlocks) lsSet(unlocksKey(k), o.unlocks);
+    if(o.character) lsSet(charKey(k), o.character);
+    emit();
+    return { ok:true, name:acc[k].name, existed, worlds:Object.keys(o.worlds || {}).length };
+  }
+  // El mundo elegido viaja del creador al juego (URL) y se recuerda en la pestaña
+  function setCurrent(meta){ try{ sessionStorage.setItem(LS_CUR, JSON.stringify(meta)); }catch(e){} lsSet(LS_CUR, JSON.stringify(meta)); }
+  function getCurrent(){
+    try{ const p = new URLSearchParams(location.search).get('world'); if(p && p !== 'none'){ const m = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(p))))); if(m && m.id){ setCurrent(m); return m; } } }catch(e){}
+    try{ const s = sessionStorage.getItem(LS_CUR); if(s) return JSON.parse(s); }catch(e){}
+    return null;
+  }
+  function encodeMeta(m){ return encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({ id:m.id, name:m.name, type:m.type, created:m.created, store:'local', acct:m.acct === undefined ? current() : m.acct, isNew:!!m.isNew }))))); }
+  return { init, register, login, logout, status, onChange:(f)=>listeners.push(f), listWorlds, createWorld, saveWorld, loadWorld, deleteWorld, localWorldKey,
+           saveProfile, loadProfile, exportAccount, exportData, importAccount, setCurrent, getCurrent, encodeMeta, keyOf, unlocksKey:()=> unlocksKey(current()) };
+})();
+
+// ---------------- Ventana de MUNDO (tras el creador) ----------------
+const worldUI = { mode:'new', type:'normal', pick:null, list:[] };
+function fmtDate(t){ try{ return new Date(t).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }); }catch(e){ return ''; } }
+function renderAcct(){
+  const st = NexoSave.status(), who = $('acctWho');
+  if(st.account){ who.innerHTML = '👤 <b></b> · cuenta Nexoria<small>Tus mundos y progresos son solo de esta cuenta. «Exportar» la lleva a otro aparato.</small>'; who.querySelector('b').textContent = st.name; }
+  else who.innerHTML = '👤 Invitado<small>Sin cuenta: tus mundos se guardan para cualquiera que use este navegador.</small>';
+  $('acctLogin').style.display = st.account ? 'none' : ''; $('acctNew').style.display = st.account ? 'none' : '';
+  $('acctExp').style.display = st.account ? '' : 'none'; $('acctOut').style.display = st.account ? '' : 'none';
+}
+let acctFormMode = 'login';
+function openAcctForm(mode){
+  acctFormMode = mode;
+  $('acctForm').style.display = '';
+  $('acctFormTitle').textContent = mode === 'new' ? 'Crear una cuenta Nexoria' : 'Entrar en tu cuenta Nexoria';
+  $('acctPass2').style.display = mode === 'new' ? '' : 'none';
+  $('acctGo').textContent = mode === 'new' ? 'Crear cuenta' : 'Entrar';
+  $('acctNote').textContent = mode === 'new' ? 'Lo que tengas como invitado (mundos y progresos) se copia a la nueva cuenta.' : '';
+  $('acctPass').value = ''; $('acctPass2').value = '';
+  setTimeout(()=>{ const ae = document.activeElement; if(!ae || !$('acctForm').contains(ae)) $('acctUser').focus(); }, 30);
+}
+function closeAcctForm(){ $('acctForm').style.display = 'none'; }
+async function acctSubmit(){
+  const u = $('acctUser').value, p1 = $('acctPass').value, p2 = $('acctPass2').value;
+  if(acctFormMode === 'new' && p1 !== p2){ $('acctNote').textContent = 'Las dos contraseñas no coinciden.'; return; }
+  $('acctGo').disabled = true;
+  const r = acctFormMode === 'new' ? await NexoSave.register(u, p1) : await NexoSave.login(u, p1);
+  $('acctGo').disabled = false;
+  if(!r.ok){ $('acctNote').textContent = r.why; return; }
+  closeAcctForm(); renderAcct();
+  try{ await NexoSave.saveProfile({ character }); }catch(e){}
+  $('wNote').textContent = acctFormMode === 'new' ? '✅ Cuenta creada. ¡Bienvenido, ' + NexoSave.status().name + '!' : '✅ Hola de nuevo, ' + NexoSave.status().name + '.';
+  const list = await NexoSave.listWorlds(); worldUI.pick = null; setWorldMode(list.length ? 'old' : 'new');
+}
+$('acctLogin').addEventListener('click', ()=> openAcctForm('login'));
+$('acctNew').addEventListener('click', ()=> openAcctForm('new'));
+$('acctCancel').addEventListener('click', closeAcctForm);
+$('acctGo').addEventListener('click', acctSubmit);
+['acctUser','acctPass','acctPass2'].forEach(id => $(id).addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); acctSubmit(); } }));
+$('acctOut').addEventListener('click', async ()=>{ NexoSave.logout(); renderAcct(); $('wNote').textContent = 'Has salido de tu cuenta: ahora juegas como invitado.'; const list = await NexoSave.listWorlds(); worldUI.pick = null; setWorldMode(list.length ? 'old' : 'new'); });
+$('acctExp').addEventListener('click', async ()=>{ const r = await NexoSave.exportAccount(); $('wNote').textContent = r.ok ? '⬇️ Cuenta exportada: guarda el archivo .nexoria y cárgalo con «Importar» en el otro aparato.' : r.why; });
+$('acctImp').addEventListener('click', ()=> $('acctFile').click());
+$('acctFile').addEventListener('change', ()=>{
+  const f = $('acctFile').files && $('acctFile').files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{ const r = NexoSave.importAccount(String(rd.result || '')); $('acctFile').value = '';
+    if(!r.ok){ $('wNote').textContent = r.why; return; }
+    $('wNote').textContent = '⬆️ Cuenta «' + r.name + '» importada (' + r.worlds + ' mundo' + (r.worlds === 1 ? '' : 's') + '). Entra con tu contraseña.';
+    openAcctForm('login'); $('acctUser').value = r.name; setTimeout(()=> $('acctPass').focus(), 40); };
+  rd.readAsText(f);
+});
+async function refreshWorldList(){
+  const box = $('wList');
+  worldUI.list = await NexoSave.listWorlds();
+  box.innerHTML = '';
+  if(!worldUI.list.length){ box.innerHTML = '<div class="wempty">Aún no tienes mundos guardados. Crea uno nuevo, o entra sin guardar.</div>'; }
+  if(worldUI.pick && !worldUI.list.some(w => w.id === worldUI.pick.id)) worldUI.pick = null;
+  for(const w of worldUI.list){
+    const it = document.createElement('div'); it.className = 'witem' + (worldUI.pick && worldUI.pick.id === w.id ? ' sel' : '');
+    const nm = document.createElement('div'); nm.className = 'wn';
+    nm.textContent = (w.type === 'libre' ? '🕊️ ' : '⚔️ ') + w.name;
+    const sm = document.createElement('small'); sm.textContent = (w.type === 'libre' ? 'Libre albedrío' : 'Normal') + (w.char ? ' · ' + w.char : '') + ' · ' + fmtDate(w.updated); nm.appendChild(sm);
+    const del = document.createElement('button'); del.className = 'wdel'; del.title = 'Borrar este mundo'; del.textContent = '🗑️';
+    del.onclick = async (e)=>{ e.stopPropagation(); if(del.dataset.armed !== '1'){ del.dataset.armed = '1'; del.textContent = '¿Borrar?'; setTimeout(()=>{ del.dataset.armed = ''; del.textContent = '🗑️'; }, 2500); return; } await NexoSave.deleteWorld(w); refreshWorldList(); };
+    it.onclick = ()=>{ worldUI.pick = w; refreshWorldPick(); };
+    it.appendChild(nm); it.appendChild(del); box.appendChild(it);
+  }
+  refreshWorldPick();
+}
+function refreshWorldPick(){
+  document.querySelectorAll('#wList .witem').forEach((el, i)=> el.classList.toggle('sel', !!(worldUI.pick && worldUI.list[i] && worldUI.list[i].id === worldUI.pick.id)));
+  const go = $('wGo');
+  if(worldUI.mode === 'new'){ go.disabled = false; go.textContent = 'Crear y entrar →'; }
+  else if(worldUI.pick){ go.disabled = false; go.textContent = 'Entrar en «' + worldUI.pick.name + '» →'; }
+  else { go.disabled = false; go.textContent = 'Entrar sin guardar →'; }
+}
+function setWorldMode(m){
+  worldUI.mode = m;
+  $('wYes').classList.toggle('sel', m === 'new'); $('wNo').classList.toggle('sel', m === 'old');
+  $('wNewBox').style.display = m === 'new' ? '' : 'none'; $('wOldBox').style.display = m === 'old' ? '' : 'none';
+  if(m === 'old') refreshWorldList(); else refreshWorldPick();
+}
+async function openWorldOverlay(){
+  $('confirmOverlay').classList.remove('show');
+  $('worldOverlay').classList.add('show');
+  $('wNote').textContent = '';
+  renderAcct(); closeAcctForm();
+  const list = await NexoSave.listWorlds();
+  setWorldMode(list.length ? 'old' : 'new');
+}
+$('wYes').addEventListener('click', ()=> setWorldMode('new'));
+$('wNo').addEventListener('click', ()=> setWorldMode('old'));
+document.querySelectorAll('#worldOverlay .wtype').forEach(b => b.addEventListener('click', ()=>{ worldUI.type = b.dataset.type; document.querySelectorAll('#worldOverlay .wtype').forEach(x => x.classList.toggle('sel', x === b)); }));
+$('wBack').addEventListener('click', ()=> $('worldOverlay').classList.remove('show'));
+$('wGo').addEventListener('click', async ()=>{
+  let meta = null;
+  if(worldUI.mode === 'new'){
+    meta = NexoSave.createWorld($('wName').value, worldUI.type); meta.isNew = true;
+    meta.char = character.name || '';
+    $('wNote').textContent = 'Creando el mundo…';
+    await NexoSave.saveWorld(meta, '');
+  } else if(worldUI.pick){ meta = worldUI.pick; }
+  if(meta) NexoSave.setCurrent(meta);
+  goToWorld(meta);
+});
+
+// ---------------- Arranque ----------------
+// ---------------- Carga del motor 3D con reintentos ----------------
+// Distintos CDN/convenciones de nombrado para maximizar las probabilidades
+// de que al menos uno funcione, en vez de depender de una única URL fija.
+const THREE_CDN_URLS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.128.0/three.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/128/three.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+  'https://unpkg.com/three@0.128.0/build/three.min.js',
+  'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+];
+
+function loadScriptOnce(url, timeoutMs){
+  return new Promise((resolve, reject)=>{
+    const s = document.createElement('script');
+    s.src = url;
+    let settled = false;
+    const timer = setTimeout(()=>{
+      if(settled) return;
+      settled = true; s.remove();
+      reject(new Error('tiempo de espera agotado: '+url));
+    }, timeoutMs||8000);
+    s.onload = ()=>{
+      if(settled) return;
+      settled = true; clearTimeout(timer);
+      if(typeof THREE !== 'undefined') resolve();
+      else reject(new Error('el script cargó pero THREE sigue sin definirse: '+url));
+    };
+    s.onerror = ()=>{
+      if(settled) return;
+      settled = true; clearTimeout(timer); s.remove();
+      reject(new Error('fallo al cargar: '+url));
+    };
+    document.head.appendChild(s);
+  });
+}
+
+async function loadThreeWithFallback(){
+  for(const url of THREE_CDN_URLS){
+    try{
+      await loadScriptOnce(url, 8000);
+      if(typeof THREE !== 'undefined') return true;
+    }catch(e){ /* probamos la siguiente URL de la lista */ }
+  }
+  return false;
+}
+
+async function start(){
+  await loadCharacter();
+  $('nameInput').value = character.name;
+  buildClassGrid();
+  updateClassDesc();
+  buildSwatchRow('primarySwatches', PRIMARY_SWATCHES, 'primary');
+  buildSwatchRow('accentSwatches', ACCENT_SWATCHES, 'accent');
+  buildBuildRow();
+  renderAllPC();
+  const engineOk = await loadThreeWithFallback();
+  if(engineOk){
+    initEngine();
+  } else {
+    $('engineWarning').classList.add('show');
+  }
+}
+
+start();
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2808 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ninja Esmeralda: Duelo de Sombras</title>
+<style>
+  :root{
+    --bg:#0a1410;
+    --panel:#0f2118;
+    --panel-light:#16301f;
+    --border:#2c5a3a;
+    --accent:#4ade80;
+    --accent-dark:#1e7a44;
+    --text:#e6f4ea;
+    --text-dim:#8fb89e;
+    --danger:#ef4444;
+    --gold:#facc15;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;padding:0;height:100%;
+    background:radial-gradient(circle at 50% 0%, #10241a 0%, #060b08 70%);
+    font-family:'Trebuchet MS','Segoe UI',sans-serif;
+    color:var(--text);
+    overflow:hidden;
+    user-select:none;
+  }
+  #game{ position:relative; width:100vw; height:100vh; display:flex; align-items:center; justify-content:center; }
+  #stage{
+    position:relative;
+    width:min(96vw, 900px);
+    aspect-ratio: 900/620;
+    background:var(--bg);
+    border:3px solid var(--border);
+    border-radius:14px;
+    box-shadow:0 0 0 6px #05100a, 0 20px 60px rgba(0,0,0,.6), inset 0 0 80px rgba(74,222,128,.05);
+    overflow:hidden;
+  }
+  canvas{ display:block; width:100%; height:100%; image-rendering:pixelated; }
+  .overlay{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+    background:rgba(6,12,9,.93);
+    text-align:center; padding:24px; gap:14px; z-index:10;
+    overflow-y:auto; overscroll-behavior:contain; /* si no cabe, se DESPLAZA (antes se recortaba y se perdían los botones) */
+  }
+  .overlay > :first-child{ margin-top:auto; }   /* centrado cuando cabe… */
+  .overlay > :last-child{ margin-bottom:auto; } /* …y sin recortar arriba cuando no */
+  button.btn:disabled{ opacity:.45; filter:grayscale(.6); cursor:not-allowed; box-shadow:none; }
+  /* Modo Aventura: tarjetas compactas y botones siempre a la vista */
+  #screenAdventureHub{ gap:10px; padding:16px; }
+  #adventureGrid{ gap:10px; }
+  #adventureGrid .fighter-card{ width:118px; padding:9px; }
+  #adventureGrid .fighter-portrait{ width:48px; height:48px; font-size:24px; margin-bottom:5px; }
+  #adventureGrid .fighter-name{ font-size:13px; }
+  #adventureGrid .fighter-desc{ font-size:11px; }
+  #screenAdventureHub .btnrow{ position:sticky; bottom:-16px; z-index:2; padding:8px 10px 12px; background:rgba(6,12,9,.97); border-radius:10px; width:100%; }
+  #adventureHint{ font-size:13px; color:var(--gold); min-height:1em; margin:0; }
+  .hidden{display:none !important;}
+  h1.title{ font-size:clamp(22px,4.2vw,38px); color:var(--accent); text-shadow:0 0 18px rgba(74,222,128,.5); margin:0; letter-spacing:1px; }
+  .subtitle{ color:var(--text-dim); font-size:14px; max-width:560px; line-height:1.5; margin:0; }
+  button.btn{
+    background:linear-gradient(180deg,var(--accent),var(--accent-dark));
+    color:#04160c; border:none; padding:12px 28px; font-size:16px; font-weight:700;
+    border-radius:8px; cursor:pointer; box-shadow:0 4px 0 #0d4a27, 0 6px 12px rgba(0,0,0,.4);
+    letter-spacing:.5px;
+  }
+  button.btn:active{ transform:translateY(3px); box-shadow:0 1px 0 #0d4a27; }
+  .btnrow{ display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+
+  .fighter-grid{ display:flex; gap:16px; flex-wrap:wrap; justify-content:center; }
+  .fighter-card{
+    background:var(--panel-light); border:2px solid var(--border); border-radius:12px;
+    padding:14px; width:150px; cursor:pointer; transition:transform .1s, border-color .1s;
+  }
+  .fighter-card:hover{ border-color:var(--accent); transform:translateY(-3px); }
+  .fighter-card.selected{ border-color:var(--gold); box-shadow:0 0 14px rgba(250,204,21,.4); }
+  .fighter-portrait{
+    width:70px; height:70px; border-radius:50%; margin:0 auto 8px;
+    display:flex; align-items:center; justify-content:center; font-size:34px;
+  }
+  .stage-portrait{
+    width:100%; height:56px; border-radius:8px; margin:0 auto 8px;
+    display:flex; align-items:center; justify-content:center; font-size:28px;
+  }
+  .fighter-name{ font-weight:700; font-size:14px; margin-bottom:2px; }
+  .fighter-desc{ font-size:11px; color:var(--text-dim); line-height:1.3; }
+  .btn-mini{
+    margin-top:8px; width:100%;
+    background:linear-gradient(180deg,var(--accent),var(--accent-dark));
+    color:#04160c; border:none; padding:6px 4px; font-size:11px; font-weight:700;
+    border-radius:6px; cursor:pointer;
+  }
+  .btn-mini:disabled{ background:#2a3a2e; color:var(--text-dim); cursor:not-allowed; }
+  .fighter-card.locked .fighter-portrait{ filter:grayscale(1); opacity:.6; }
+
+  #hud{
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:10px 14px; z-index:5;
+  }
+  .hudside{ width:38%; }
+  .hudside.right{ text-align:right; }
+  .namebar{ font-size:13px; font-weight:700; margin-bottom:3px; }
+  .healthbg{ width:100%; height:16px; background:#1a2b20; border:2px solid #05100a; border-radius:3px; overflow:hidden; position:relative; }
+  .healthfill{ position:absolute; top:0; height:100%; background:linear-gradient(90deg,#facc15,#ef4444); transition:width .2s ease-out; }
+  .healthfill.left{ left:0; }
+  .healthfill.right{ right:0; background:linear-gradient(270deg,#facc15,#ef4444); }
+  .rounddots{ display:flex; gap:4px; margin-top:4px; }
+  .hudside.right .rounddots{ justify-content:flex-end; }
+  .dot{ width:9px; height:9px; border-radius:50%; background:#1a2b20; border:1px solid var(--border); }
+  .dot.won{ background:var(--gold); }
+  #timerBox{
+    font-size:26px; font-weight:700; color:var(--gold); text-shadow:0 0 10px rgba(250,204,21,.5);
+    min-width:60px; text-align:center; margin-top:2px;
+  }
+  #centerBanner{
+    position:absolute; top:44%; left:50%; transform:translate(-50%,-50%);
+    font-size:clamp(24px,5vw,44px); color:var(--gold); text-shadow:0 0 20px rgba(250,204,21,.6);
+    opacity:0; transition:opacity .3s; pointer-events:none; z-index:8; text-align:center;
+    font-weight:800; letter-spacing:1px;
+  }
+  @keyframes comboPop{
+    0%{ transform: scale(0.4) rotate(-8deg); opacity:0; }
+    40%{ transform: scale(1.3) rotate(4deg); opacity:1; }
+    65%{ transform: scale(0.95) rotate(-2deg); }
+    100%{ transform: scale(1) translateY(-10px) rotate(0deg); opacity:1; }
+  }
+  .combo-popup{
+    position:absolute; top:20%;
+    font-weight:900; opacity:0;
+    pointer-events:none; z-index:9;
+    text-shadow:0 0 6px rgba(0,0,0,.7), 0 0 18px currentColor;
+  }
+  .combo-popup.left{ left:8%; }
+  .combo-popup.right{ right:8%; }
+  .combo-popup.show{ opacity:1; animation:comboPop .5s cubic-bezier(.34,1.56,.64,1); }
+  .specialbar-wrap{ width:100%; }
+  .specialbar-bg{ width:100%; height:5px; background:#1a2b20; border-radius:3px; overflow:hidden; margin-top:3px; }
+  .specialbar-fill{ height:100%; background:linear-gradient(90deg,#facc15,#ca8a04); transition:width .1s linear; }
+  .specialbar-label{ font-size:10px; color:var(--text-dim); margin-top:2px; }
+  #touchpad{ position:absolute; bottom:14px; left:14px; display:flex; gap:6px; z-index:6; opacity:.9; }
+  #touchactions{ position:absolute; bottom:14px; right:14px; display:flex; gap:6px; z-index:6; opacity:.9; }
+  #touchpad button, #touchactions button{
+    width:48px; height:48px; border-radius:50%;
+    background:rgba(20,40,28,.75); border:1px solid var(--border); color:var(--accent); font-size:17px;
+  }
+  #touchactions button.special{ color:var(--gold); }
+  #touchactions button.block{ color:#38bdf8; }
+  .small-note{ font-size:11px; color:var(--text-dim); }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="stage">
+    <canvas id="canvas" width="900" height="620"></canvas>
+
+    <div id="hud" class="hidden">
+      <div class="hudside">
+        <div class="namebar" id="p1Name">Ren</div>
+        <div class="healthbg"><div class="healthfill left" id="p1Health"></div></div>
+        <div class="rounddots" id="p1Dots"></div>
+        <div class="specialbar-wrap">
+          <div class="specialbar-bg"><div class="specialbar-fill" id="p1SpecialBar"></div></div>
+          <div class="specialbar-label" id="p1SpecialLabel"></div>
+        </div>
+      </div>
+      <div id="timerBox">60</div>
+      <div class="hudside right">
+        <div class="namebar" id="p2Name">Oni</div>
+        <div class="healthbg"><div class="healthfill right" id="p2Health"></div></div>
+        <div class="rounddots" id="p2Dots"></div>
+        <div class="specialbar-wrap">
+          <div class="specialbar-bg"><div class="specialbar-fill" id="p2SpecialBar"></div></div>
+          <div class="specialbar-label" id="p2SpecialLabel"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="centerBanner"></div>
+    <div class="combo-popup left" id="comboPopupLeft"></div>
+    <div class="combo-popup right" id="comboPopupRight"></div>
+
+    <div id="touchpad" class="hidden">
+      <button data-dir="left">◀</button>
+      <button data-dir="right">▶</button>
+    </div>
+    <div id="touchactions" class="hidden">
+      <button class="block" id="btnBlockTouch">🛡</button>
+      <button id="btnJumpTouch">⤒</button>
+      <button id="btnLightTouch">👊</button>
+      <button id="btnHeavyTouch">🦶</button>
+      <button class="special" id="btnSpecialTouch">🌀</button>
+    </div>
+
+    <div class="overlay" id="screenTitle">
+      <h1 class="title">🥷 NINJA ESMERALDA<br><span style="font-size:.55em;color:var(--text-dim);">Duelo de Sombras</span></h1>
+      <p class="subtitle">En las ruinas de Nexoria, ninjas y oni cambiaformas se enfrentan en combate directo para decidir quién domina los senderos de la Sombra. Elige a tu luchador y gana dos asaltos para vencer el duelo.</p>
+      <div class="btnrow"><button class="btn" id="btnToSelect">Jugar</button></div>
+      <p class="small-note">Jugador 1: ◀▶/AD mover · W saltar · S bloquear · 1 golpe · 2 patada · 3 especial<br>Jugador 2: flechas mover · ▲ saltar · ▼ bloquear · J golpe · K patada · L especial<br>Truco del Arquero Luminoso: dispara su especial en el aire para un tiro más alto o más plano según el momento del salto.</p>
+    </div>
+
+    <div class="overlay hidden" id="screenMode">
+      <h1 class="title" style="font-size:24px;">¿Cómo quieres jugar?</h1>
+      <div class="btnrow">
+        <button class="btn" id="btnMode1P">1 Jugador (vs CPU)</button>
+        <button class="btn" id="btnMode2P">2 Jugadores</button>
+        <button class="btn" id="btnModeStory">Modo Historia</button>
+        <button class="btn" id="btnModeAdventure">Modo Aventura</button>
+      </div>
+      <p class="small-note">El modo 2 Jugadores se juega en el mismo teclado.</p>
+    </div>
+
+    <div class="overlay hidden" id="screenAdventureHub">
+      <h1 class="title" style="font-size:22px;">Modo Aventura</h1>
+      <p class="subtitle" style="margin-bottom:0;">Monedas: <span id="adventureCoinsText" style="color:var(--gold); font-weight:700;">0</span> 🪙</p>
+      <p id="adventureHint"></p>
+      <div class="fighter-grid" id="adventureGrid"></div>
+      <div class="btnrow">
+        <button class="btn" id="btnAdventureFight">Luchar</button>
+        <button class="btn secondary" id="btnAdventureToTitle">Volver al título</button>
+        <button class="btn secondary" id="btnAdventureReset">Reiniciar progreso</button>
+      </div>
+      <p class="small-note" id="adventureSaveStatus">El progreso se guarda automáticamente.</p>
+    </div>
+
+    <div class="overlay hidden" id="screenAdventureResult">
+      <h1 class="title" id="adventureResultTitle">¡Victoria!</h1>
+      <p class="subtitle" id="adventureResultText"></p>
+      <div class="btnrow"><button class="btn" id="btnAdventureContinue">Continuar</button></div>
+    </div>
+
+    <div class="overlay hidden" id="screenSelect">
+      <h1 class="title" style="font-size:22px;" id="selectTitle">Elige tu luchador</h1>
+      <div class="fighter-grid" id="fighterGrid"></div>
+      <div class="btnrow"><button class="btn" id="btnConfirmFighter" disabled>Comenzar duelo</button></div>
+    </div>
+
+    <div class="overlay hidden" id="screenStage">
+      <h1 class="title" style="font-size:22px;">Elige el escenario</h1>
+      <div class="fighter-grid" id="stageGrid"></div>
+      <div class="btnrow"><button class="btn" id="btnConfirmStage">Comenzar duelo</button></div>
+    </div>
+
+    <div class="overlay hidden" id="screenMatchOver">
+      <h1 class="title" id="matchOverTitle">¡Victoria!</h1>
+      <p class="subtitle" id="matchOverText"></p>
+      <div class="btnrow">
+        <button class="btn" id="btnRematch">Revancha</button>
+        <button class="btn" id="btnChangeFighter">Cambiar luchador</button>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="screenStoryIntro">
+      <h1 class="title" id="storyIntroTitle" style="font-size:22px;">Combate 1 de 6</h1>
+      <p class="subtitle" id="storyIntroText"></p>
+      <div class="btnrow"><button class="btn" id="btnStoryFight">Luchar</button></div>
+    </div>
+
+    <div class="overlay hidden" id="screenStoryDefeat">
+      <h1 class="title" style="color:var(--danger);">Has caído...</h1>
+      <p class="subtitle" id="storyDefeatText"></p>
+      <div class="btnrow">
+        <button class="btn" id="btnStoryRetry">Reintentar combate</button>
+        <button class="btn" id="btnStoryToTitle1">Volver al título</button>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="screenStoryEnding">
+      <h1 class="title">¡Nexoria está a salvo!</h1>
+      <p class="subtitle" id="storyEndingText"></p>
+      <div class="btnrow">
+        <button class="btn" id="btnStoryToTitle2">Volver al título</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   NINJA ESMERALDA: DUELO DE SOMBRAS
+   Juego de lucha 1 vs 1 original, estilo arcade clásico.
+   Motor propio en canvas. Sin assets externos.
+   ============================================================ */
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const $ = id => document.getElementById(id);
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+function rand(a,b){ return Math.random()*(b-a)+a; }
+
+// ---------------- Constantes ----------------
+const GRAVITY = 0.9;
+const JUMP_VELOCITY = -15.5;
+const CPU_MAX_SPEED = 3.2; // tope de velocidad para que la CPU nunca se sienta demasiado rápida
+const ARROW_GRAVITY = 0.55; // gravedad más suave que la de los luchadores: da flechas parabólicas y bien visibles
+const GROUND_Y = 470;
+const STAGE_LEFT = 60;
+const STAGE_RIGHT = 840;
+const ROUND_TIME = 60;
+const ROUNDS_TO_WIN = 2;
+const FIGHTER_W = 34;
+const FIGHTER_H = 74;
+
+const MOVE_LIST = {
+  light:   { startup:6,  active:5, recovery:12, dmgKey:'lightDmg',   knockback:3, hitstun:14, range:44 },
+  heavy:   { startup:11, active:6, recovery:20, dmgKey:'heavyDmg',   knockback:6, hitstun:22, range:48 },
+  special: { startup:9,  active:8, recovery:24, dmgKey:'specialDmg', knockback:8, hitstun:28, range:0 /* usa specialRange propio */ }
+};
+const BLOCKSTUN = 8;
+const CHIP_FACTOR = 0.2;
+
+// Combos: qué golpe puede encadenarse (cancelarse) desde cuál, solo si el anterior conectó
+const CHAIN_NEXT = { light:['heavy','special'], heavy:['special'], special:[] };
+// Reducción de daño por golpe dentro de un mismo combo (1er golpe, 2º, 3º...)
+const COMBO_SCALING = [1.0, 0.8, 0.6];
+// Recarga propia del especial, independiente de su recuperación
+const SPECIAL_COOLDOWN = 95; // ~1.6s a 60fps
+// Recarga extra al terminar un combo de 2+ golpes, antes de poder volver a atacar
+const COMBO_COOLDOWN_BASE = 14;
+const COMBO_COOLDOWN_PER_HIT = 9;
+
+// ---------------- Definición de luchadores ----------------
+const FIGHTERS = {
+  ren:{
+    id:'ren', name:'Ren', color:'#3fd67c', accent:'#22c55e', icon:'🥷',
+    desc:'Ninja equilibrado. Su Tornajudo golpea todo a su alrededor.',
+    speed:3.6, jump:JUMP_VELOCITY, hpMax:100,
+    lightDmg:6, heavyDmg:12, specialDmg:17, specialRange:60, specialName:'Tornajudo',
+    kind:'ninja', whirlwindSpecial:true
+  },
+  kaida:{
+    id:'kaida', name:'Kaida', color:'#38bdf8', accent:'#e0f2fe', icon:'🥷',
+    desc:'Ninja rival, veloz y agresiva. Su Filo de Escarcha golpea muy rápido.',
+    speed:4.4, jump:-16.5, hpMax:85,
+    lightDmg:5, heavyDmg:9, specialDmg:14, specialRange:50, specialName:'Filo de Escarcha',
+    kind:'ninja'
+  },
+  oniRojo:{
+    id:'oniRojo', name:'Oni Rojo', color:'#8a2b3a', accent:'#e08a94', icon:'👹',
+    desc:'Pesado y contundente. Su Embestida de Kanabo golpea muy fuerte.',
+    speed:2.8, jump:-13.5, hpMax:120,
+    lightDmg:8, heavyDmg:15, specialDmg:22, specialRange:52, specialName:'Embestida de Kanabo',
+    kind:'oni'
+  },
+  oniAzul:{
+    id:'oniAzul', name:'Oni Azul', color:'#2b5a7a', accent:'#7fb8e0', icon:'👹',
+    desc:'Ágil y de largo alcance. Su Látigo de Sombra llega desde lejos.',
+    speed:4.0, jump:-16, hpMax:90,
+    lightDmg:5, heavyDmg:10, specialDmg:15, specialRange:82, specialName:'Látigo de Sombra',
+    kind:'oni'
+  },
+  oniSombrio:{
+    id:'oniSombrio', name:'Oni Sombrío', color:'#2e1a3a', accent:'#a78bfa', icon:'👹',
+    desc:'El más temible de los cambiaformas. Lento pero devastador.',
+    speed:2.3, jump:-15, hpMax:135,
+    lightDmg:9, heavyDmg:17, specialDmg:25, specialRange:55, specialName:'Garra del Vacío',
+    kind:'oni'
+  },
+  arquero:{
+    id:'arquero', name:'Arquero Luminoso', color:'#e8dcc0', accent:'#fbbf24', icon:'🏹',
+    desc:'Ataca a distancia con su Flecha Luminosa. Frágil cuerpo a cuerpo.',
+    speed:3.2, jump:-14.5, hpMax:80,
+    lightDmg:5, heavyDmg:8, specialDmg:14, specialRange:0, specialName:'Flecha Luminosa',
+    kind:'archer'
+  },
+  oniAmarillo:{
+    id:'oniAmarillo', name:'Oni Amarillo', color:'#8a6d1a', accent:'#fde047', icon:'👹',
+    desc:'El más veloz de los oni. Su Golpe del Trueno es casi instantáneo, pero es frágil.',
+    speed:4.2, jump:-14, hpMax:75,
+    lightDmg:6, heavyDmg:10, specialDmg:20, specialRange:48, specialName:'Golpe del Trueno',
+    kind:'oni'
+  },
+  monjeTerra:{
+    id:'monjeTerra', name:'Monje Terra', color:'#4a3f2a', accent:'#a3835a', icon:'🧘',
+    desc:'Monje guardián de piedra. Su Onda Sísmica golpea a su alrededor con el bastón.',
+    speed:2.6, jump:-13.5, hpMax:130,
+    lightDmg:8, heavyDmg:14, specialDmg:20, specialRange:62, specialName:'Onda Sísmica',
+    kind:'monk', whirlwindSpecial:true
+  },
+  lordUmbra:{
+    id:'lordUmbra', name:'Lord Umbra', color:'#1a0a24', accent:'#c026d3', icon:'🗡️',
+    desc:'Samurái sombrío, la Sombra del Vacío encarnada. El desafío final del Modo Historia.',
+    speed:2.6, jump:-13, hpMax:160,
+    lightDmg:9, heavyDmg:16, specialDmg:24, specialRange:65, specialName:'Corte del Vacío',
+    kind:'samurai'
+  }
+};
+// Lord Umbra queda fuera de FIGHTER_ORDER a propósito: no es seleccionable en
+// Versus ni puede salir como rival aleatorio de la CPU, solo aparece como
+// jefe final del Modo Historia.
+const FIGHTER_ORDER = ['ren','kaida','oniRojo','oniAzul','oniSombrio','arquero','oniAmarillo','monjeTerra'];
+
+// ---------------- Definición de escenarios ----------------
+// Todos los obstáculos miden 65px o menos: incluso el personaje con el salto
+// más bajo (~80px de altura máxima) puede superarlos siempre saltando.
+const STAGES = {
+  claro:{
+    id:'claro', name:'Claro de Nexoria', icon:'🌿',
+    desc:'Terreno abierto, con tres plataformas escalonadas para saltar de una a otra.',
+    skyTop:'#132a1c', skyBottom:'#0a1712', silhouette:'rgba(20,50,32,0.5)',
+    groundColor:'#173a24', groundGlow:'rgba(74,222,128,0.15)',
+    obstacles:[],
+    platforms:[
+      {x:320, w:90, h:45, base:'#2f6b3f', top:'#4ade80'},
+      {x:450, w:110, h:72, base:'#2f6b3f', top:'#4ade80'},
+      {x:580, w:90, h:45, base:'#2f6b3f', top:'#4ade80'}
+    ]
+  },
+  bosque:{
+    id:'bosque', name:'Linde del Bosque', icon:'🌳',
+    desc:'Dos troncos caídos dividen el campo, con ramas elevadas a los lados y en el centro.',
+    skyTop:'#0d2417', skyBottom:'#081209', silhouette:'rgba(23,58,36,0.55)',
+    groundColor:'#173a24', groundGlow:'rgba(74,222,128,0.15)',
+    obstacles:[
+      {x:330, w:48, h:46, base:'#4a3626', top:'#6b4d34'},
+      {x:570, w:48, h:46, base:'#4a3626', top:'#6b4d34'}
+    ],
+    platforms:[
+      {x:330, w:70, h:48, base:'#4a3626', top:'#7a9a5a'},
+      {x:450, w:110, h:70, base:'#4a3626', top:'#7a9a5a'},
+      {x:570, w:70, h:48, base:'#4a3626', top:'#7a9a5a'}
+    ]
+  },
+  cueva:{
+    id:'cueva', name:'Cueva del Eco', icon:'🕳️',
+    desc:'Una estalagmita central obliga a saltar por encima, entre salientes de roca a tres alturas.',
+    skyTop:'#141018', skyBottom:'#0a0710', silhouette:'rgba(76,58,99,0.4)',
+    groundColor:'#241c2c', groundGlow:'rgba(167,139,250,0.15)',
+    obstacles:[
+      {x:450, w:56, h:62, base:'#3a2f47', top:'#5a4a70'}
+    ],
+    platforms:[
+      {x:270, w:90, h:50, base:'#3a2f47', top:'#7a5a9a'},
+      {x:380, w:65, h:68, base:'#3a2f47', top:'#7a5a9a'},
+      {x:630, w:90, h:50, base:'#3a2f47', top:'#7a5a9a'}
+    ]
+  },
+  templo:{
+    id:'templo', name:'Templo Umbrío', icon:'🏛️',
+    desc:'Restos de columnas en ruinas y un altar elevado en el centro, flanqueado por dos salientes bajos.',
+    skyTop:'#1a0e12', skyBottom:'#0d060a', silhouette:'rgba(122,43,58,0.35)',
+    groundColor:'#2c1620', groundGlow:'rgba(239,68,68,0.12)',
+    obstacles:[
+      {x:330, w:40, h:44, base:'#5a3540', top:'#7a4d5a'},
+      {x:590, w:40, h:60, base:'#5a3540', top:'#7a4d5a'}
+    ],
+    platforms:[
+      {x:280, w:70, h:45, base:'#5a3540', top:'#c026d3'},
+      {x:460, w:125, h:72, base:'#5a3540', top:'#c026d3'},
+      {x:630, w:70, h:45, base:'#5a3540', top:'#c026d3'}
+    ]
+  }
+};
+const STAGE_ORDER = ['claro','bosque','cueva','templo'];
+
+// ---------------- Estado global ----------------
+let gameState = 'title'; // title | modeSelect | select | fighting | roundEnd | matchOver
+let isTwoPlayer = false;
+let selectStep = 1; // 1 o 2, solo relevante en modo 2 jugadores
+let selectedIdP1 = null;
+let selectedIdP2 = null;
+let selectedStageId = 'claro';
+let currentStage = STAGES.claro;
+let gameMode = 'versus'; // 'versus' | 'story'
+let roundsToWinCurrent = ROUNDS_TO_WIN;
+let storyQueue = [];
+let storyIndex = 0;
+let storyPlayerFighterId = null;
+
+// ---------------- Modo Aventura: estado y configuración ----------------
+const ADVENTURE_SAVE_KEY = 'adventure_save_v1';
+const ADVENTURE_PRICES = { ren:0, oniRojo:100, kaida:150, oniAzul:180, arquero:200, oniSombrio:260, oniAmarillo:170, monjeTerra:220 };
+const ADVENTURE_MAX_LEVEL = 5;
+let adventureCoins = 100;
+let adventureOwned = { ren:true };
+let adventureLevels = {};
+let adventureFighterId = null;
+let adventureOpponentEntry = null;
+let adventureSaveMode = 'none'; // 'cloud' | 'local' | 'none' — para informar al jugador
+let p1 = null, p2 = null;
+let roundTimeLeft = ROUND_TIME;
+let roundStartTs = 0;
+let roundsWonP1 = 0, roundsWonP2 = 0;
+let projectiles = [];
+let keys = {};
+let aiTimer = 0;
+let aiDecision = { move:0, block:false, jump:false, attack:null };
+
+function makeFighter(defId, x, facing, isCPU, customDef){
+  const def = customDef || FIGHTERS[defId];
+  return {
+    def, x, y:GROUND_Y, vx:0, vy:0, facing,
+    hp:def.hpMax, hpMax:def.hpMax,
+    state:'idle', // idle|walk|jump|light|heavy|special|hitstun|blockstun|ko
+    moveTimer:0, moveTotal:0, currentMove:null, hitConnected:false,
+    comboHits:0, attackCooldown:0, specialCooldown:0, pendingProjectile:false,
+    blocking:false, invulnFlash:0, isCPU, onSurface:true,
+    aiObstacleJumpDir:0 // dirección que la IA mantiene fija mientras salta un obstáculo
+  };
+}
+
+function resetRound(){
+  projectiles = [];
+  hitParticles = [];
+  impactBursts = [];
+
+  let p2Id, p2IsCPU;
+  if(gameMode==='story'){
+    const entry = storyQueue[storyIndex];
+    currentStage = STAGES[entry.stageId];
+    p2Id = entry.fighterId;
+    p2IsCPU = true;
+    p1 = makeFighter(selectedIdP1, 200, 1, false);
+  } else if(gameMode==='adventure'){
+    currentStage = STAGES[adventureOpponentEntry.stageId];
+    p2Id = adventureOpponentEntry.fighterId;
+    p2IsCPU = true;
+    p1 = makeFighter(selectedIdP1, 200, 1, false, getAdventureDef(selectedIdP1));
+  } else {
+    currentStage = STAGES[selectedStageId];
+    p2Id = isTwoPlayer ? selectedIdP2 : pickCpuFighter(selectedIdP1);
+    p2IsCPU = !isTwoPlayer;
+    p1 = makeFighter(selectedIdP1, 200, 1, false);
+  }
+  p2 = makeFighter(p2Id, 700, -1, p2IsCPU);
+
+  $('p1Name').textContent = p1.def.name;
+  $('p2Name').textContent = p2.def.name;
+  roundTimeLeft = ROUND_TIME;
+  roundStartTs = performance.now();
+  updateHUD();
+}
+
+function pickCpuFighter(excludeId){
+  const options = FIGHTER_ORDER.filter(id=>id!==excludeId);
+  return options[Math.floor(Math.random()*options.length)];
+}
+
+// ---------------- Pantalla de selección ----------------
+function buildFighterGrid(){
+  const grid = $('fighterGrid');
+  grid.innerHTML = '';
+  const currentSelection = selectStep===1 ? selectedIdP1 : selectedIdP2;
+  FIGHTER_ORDER.forEach(id=>{
+    const f = FIGHTERS[id];
+    const card = document.createElement('div');
+    card.className = 'fighter-card' + (id===currentSelection ? ' selected' : '');
+    card.dataset.id = id;
+    card.innerHTML = `
+      <div class="fighter-portrait" style="background:${f.color}22; border:2px solid ${f.color};">${f.icon}</div>
+      <div class="fighter-name">${f.name}</div>
+      <div class="fighter-desc">${f.desc}</div>
+    `;
+    card.addEventListener('click', ()=>{
+      if(selectStep===1) selectedIdP1 = id; else selectedIdP2 = id;
+      document.querySelectorAll('.fighter-card').forEach(c=>c.classList.remove('selected'));
+      card.classList.add('selected');
+      $('btnConfirmFighter').disabled = false;
+    });
+    grid.appendChild(card);
+  });
+  $('btnConfirmFighter').disabled = !currentSelection;
+  $('btnConfirmFighter').textContent = (isTwoPlayer && selectStep===1)
+    ? 'Siguiente'
+    : (gameMode==='story' ? 'Confirmar luchador' : 'Comenzar duelo');
+  $('selectTitle').textContent = isTwoPlayer
+    ? (selectStep===1 ? 'Jugador 1: elige tu luchador' : 'Jugador 2: elige tu luchador')
+    : 'Elige tu luchador';
+}
+
+function buildStageGrid(){
+  const grid = $('stageGrid');
+  grid.innerHTML = '';
+  STAGE_ORDER.forEach(id=>{
+    const s = STAGES[id];
+    const card = document.createElement('div');
+    card.className = 'fighter-card' + (id===selectedStageId ? ' selected' : '');
+    card.dataset.id = id;
+    card.innerHTML = `
+      <div class="stage-portrait" style="background:linear-gradient(180deg,${s.skyTop},${s.skyBottom}); border:2px solid ${s.groundColor};">${s.icon}</div>
+      <div class="fighter-name">${s.name}</div>
+      <div class="fighter-desc">${s.desc}</div>
+    `;
+    card.addEventListener('click', ()=>{
+      selectedStageId = id;
+      document.querySelectorAll('#stageGrid .fighter-card').forEach(c=>c.classList.remove('selected'));
+      card.classList.add('selected');
+    });
+    grid.appendChild(card);
+  });
+}
+
+// ---------------- Físicas y colisión ----------------
+function aabb(x1,y1,w1,h1,x2,y2,w2,h2){
+  return x1 < x2+w2 && x1+w1 > x2 && y1 < y2+h2 && y1+h1 > y2;
+}
+
+function fighterBox(f){
+  return { x:f.x-FIGHTER_W/2, y:f.y-FIGHTER_H, w:FIGHTER_W, h:FIGHTER_H };
+}
+
+function isActionable(f){
+  return f.state==='idle' || f.state==='walk' || f.state==='jump';
+}
+
+function canCancelInto(f, moveKey){
+  if(!(f.state==='light' || f.state==='heavy')) return false;
+  if(!f.hitConnected) return false; // solo se puede encadenar si el golpe anterior conectó (golpe o bloqueo)
+  const allowed = CHAIN_NEXT[f.state] || [];
+  return allowed.includes(moveKey);
+}
+
+function startMove(f, moveKey){
+  const canFresh = isActionable(f) && f.attackCooldown<=0;
+  const canCancel = canCancelInto(f, moveKey);
+  if(!canFresh && !canCancel) return;
+  if(moveKey==='special' && f.specialCooldown>0) return; // recarga propia del especial
+  // Sin ataques en el aire, salvo el especial del Arquero: puede saltar y disparar
+  // para darle un ángulo más alto a la flecha y pasar por encima de obstáculos.
+  // Estar de pie en una plataforma cuenta como "apoyado", no como estar en el aire.
+  if(!f.onSurface && !(moveKey==='special' && f.def.kind==='archer')) return;
+
+  if(!canCancel) f.comboHits = 0; // ataque nuevo (no encadenado): reinicia el contador de combo
+
+  const md = MOVE_LIST[moveKey];
+  f.state = moveKey;
+  f.currentMove = moveKey;
+  f.moveTotal = md.startup+md.active+md.recovery;
+  f.moveTimer = f.moveTotal;
+  f.hitConnected = false;
+  f.vx = 0;
+
+  if(moveKey==='special') f.specialCooldown = SPECIAL_COOLDOWN;
+}
+
+function fireArrow(f){
+  const speed = 9.5;
+  const dir = f.facing;
+  f.pendingProjectile = true;
+  const grounded = f.onSurface;
+  // Disparo desde el suelo: arco alto por defecto, suficiente para pasar por
+  // encima de cualquier obstáculo del escenario sin necesidad de saltar.
+  // Disparo en el aire (el Arquero saltó antes de soltar la flecha): el ángulo
+  // depende del momento del salto en que se dispara, así el jugador "apunta"
+  // cronometrando cuándo suelta la flecha (más alto al inicio del salto, más
+  // plano y rápido cerca de caer).
+  const vy0 = grounded ? -7 : clamp(f.vy - 1, -13, 4);
+  projectiles.push({
+    x: f.x + dir*(FIGHTER_W/2+4),
+    y: f.y - FIGHTER_H*0.55,
+    vx: dir*speed,
+    vy: vy0,
+    facing: dir,
+    owner: f,
+    w: 22, h: 8
+  });
+}
+
+function finalizeComboIfIdle(f){
+  // cierra la contabilidad de combo diferida por una flecha, solo si el
+  // luchador no ha empezado ya un nuevo ataque propio mientras volaba
+  f.pendingProjectile = false;
+  if(f.state==='light' || f.state==='heavy' || f.state==='special') return;
+  if(f.comboHits>=2){
+    f.attackCooldown = COMBO_COOLDOWN_BASE + f.comboHits*COMBO_COOLDOWN_PER_HIT;
+  }
+  f.comboHits = 0;
+}
+
+function updateProjectiles(){
+  const stage = currentStage || STAGES.claro;
+  for(let i=projectiles.length-1; i>=0; i--){
+    const p = projectiles[i];
+    p.x += p.vx;
+    p.vy += ARROW_GRAVITY;
+    p.y += p.vy;
+    let remove = false;
+
+    // sale de los límites del escenario
+    if(p.x < STAGE_LEFT-40 || p.x > STAGE_RIGHT+40){
+      remove = true;
+    }
+
+    // cae y se clava en el suelo antes de llegar al objetivo
+    if(!remove && p.y >= GROUND_Y){
+      remove = true;
+    }
+
+    // un obstáculo del escenario la detiene solo si la flecha pasa por su altura
+    // (si el arco la lleva por encima, sigue de largo)
+    if(!remove){
+      for(const o of stage.obstacles){
+        const obLeft = o.x-o.w/2, obRight = o.x+o.w/2, obTop = GROUND_Y-o.h;
+        if(p.x>obLeft && p.x<obRight && p.y>obTop){ remove = true; break; }
+      }
+    }
+
+    // impacto contra el objetivo
+    if(!remove){
+      const target = p.owner===p1 ? p2 : p1;
+      const tb = fighterBox(target);
+      if(aabb(p.x-p.w/2,p.y-p.h/2,p.w,p.h, tb.x,tb.y,tb.w,tb.h)){
+        applyHit(p.owner, target, MOVE_LIST.special);
+        remove = true;
+      }
+    }
+
+    if(remove){
+      finalizeComboIfIdle(p.owner);
+      projectiles.splice(i,1);
+    }
+  }
+}
+
+function updateFighterMove(f, opponent){
+  const md = MOVE_LIST[f.currentMove];
+  const elapsed = f.moveTotal - f.moveTimer;
+  const inActive = elapsed >= md.startup && elapsed < md.startup+md.active;
+
+  if(inActive && !f.hitConnected){
+    const isArrow = (f.currentMove==='special' && f.def.kind==='archer');
+    if(isArrow){
+      // el Arquero suelta una flecha una única vez al entrar en la ventana activa
+      fireArrow(f);
+      f.hitConnected = true; // permite encadenar el combo en cuanto se suelta la flecha
+    } else {
+      const isWhirlwind = (f.currentMove==='special' && f.def.whirlwindSpecial);
+      const range = f.currentMove==='special' ? f.def.specialRange : md.range;
+      let hb;
+      if(isWhirlwind){
+        // el Tornajudo golpea en ambas direcciones alrededor del ninja
+        hb = { x:f.x-range, y:f.y-FIGHTER_H, w:range*2, h:FIGHTER_H };
+      } else {
+        const hbX = f.facing>0 ? f.x : f.x-range;
+        hb = { x:hbX, y:f.y-FIGHTER_H, w:range, h:FIGHTER_H };
+      }
+      const ob = fighterBox(opponent);
+      if(aabb(hb.x,hb.y,hb.w,hb.h, ob.x,ob.y,ob.w,ob.h)){
+        f.hitConnected = true;
+        applyHit(f, opponent, md);
+      }
+    }
+  }
+
+  f.moveTimer--;
+  if(f.moveTimer<=0){
+    f.state = 'idle';
+    f.currentMove = null;
+    if(!f.pendingProjectile){
+      if(f.comboHits>=2){
+        f.attackCooldown = COMBO_COOLDOWN_BASE + f.comboHits*COMBO_COOLDOWN_PER_HIT;
+      }
+      f.comboHits = 0;
+    }
+  }
+}
+
+// ---------------- Partículas de impacto (golpes, patadas, especiales) ----------------
+let hitParticles = [];   // fragmentos que salen despedidos del punto de impacto
+let impactBursts = [];   // destello radial en el instante del golpe
+
+function moveColorRgb(moveKey){
+  if(moveKey==='light') return '134,239,172';
+  if(moveKey==='heavy') return '250,204,21';
+  return '248,113,113'; // especial
+}
+
+function spawnHitEffect(x, y, moveKey, big, blocked){
+  const color = blocked ? '125,211,252' : moveColorRgb(moveKey);
+  const count = blocked ? 5 : (big ? 12 : 8);
+  for(let i=0;i<count;i++){
+    const ang = Math.random()*Math.PI*2;
+    const speed = big ? (2.5+Math.random()*4.5) : (1.5+Math.random()*3);
+    hitParticles.push({
+      x, y,
+      vx: Math.cos(ang)*speed,
+      vy: Math.sin(ang)*speed - 1.2,
+      life: 0,
+      maxLife: big ? 24 : (blocked?12:16),
+      color,
+      size: big ? (2+Math.random()*2.5) : (1.3+Math.random()*1.8)
+    });
+  }
+  impactBursts.push({
+    x, y, life:0,
+    maxLife: blocked ? 8 : (big ? 15 : 10),
+    color, big, blocked
+  });
+}
+
+function updateHitEffects(){
+  for(let i=hitParticles.length-1;i>=0;i--){
+    const pt = hitParticles[i];
+    pt.x += pt.vx; pt.y += pt.vy;
+    pt.vy += 0.28;
+    pt.vx *= 0.94;
+    pt.life++;
+    if(pt.life>=pt.maxLife) hitParticles.splice(i,1);
+  }
+  for(let i=impactBursts.length-1;i>=0;i--){
+    impactBursts[i].life++;
+    if(impactBursts[i].life>=impactBursts[i].maxLife) impactBursts.splice(i,1);
+  }
+}
+
+function drawHitEffects(){
+  for(const pt of hitParticles){
+    const alpha = 1 - pt.life/pt.maxLife;
+    ctx.fillStyle = `rgba(${pt.color},${alpha})`;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, Math.max(0.4, pt.size*(1-pt.life/pt.maxLife*0.5)), 0, Math.PI*2);
+    ctx.fill();
+  }
+  for(const b of impactBursts){
+    const t = b.life/b.maxLife;
+    const alpha = 1-t;
+    const lines = b.blocked ? 5 : (b.big ? 9 : 6);
+    const len = (b.blocked ? 10 : (b.big?27:17)) * (0.35+t*0.85);
+    ctx.strokeStyle = `rgba(${b.color},${alpha})`;
+    ctx.lineWidth = b.big ? 3 : 2;
+    ctx.lineCap = 'round';
+    for(let i=0;i<lines;i++){
+      const ang = (i/lines)*Math.PI*2 + t*0.7;
+      ctx.beginPath();
+      ctx.moveTo(b.x + Math.cos(ang)*len*0.3, b.y + Math.sin(ang)*len*0.3);
+      ctx.lineTo(b.x + Math.cos(ang)*len, b.y + Math.sin(ang)*len);
+      ctx.stroke();
+    }
+    ctx.fillStyle = `rgba(255,255,255,${alpha*0.85})`;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, (b.blocked?4:(b.big?10:6))*(1-t*0.7), 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function applyHit(attacker, defender, md){
+  const dmgFull = attacker.def[md.dmgKey];
+  const dir = attacker.facing;
+  attacker.comboHits = (attacker.comboHits||0) + 1;
+  const impactX = defender.x - dir*10;
+  const impactY = defender.y - FIGHTER_H*0.55;
+  const isBigHit = attacker.currentMove==='special' || attacker.currentMove==='heavy';
+
+  if(defender.blocking){
+    defender.hp -= Math.round(dmgFull*CHIP_FACTOR);
+    defender.vx = dir*2;
+    defender.state = 'blockstun';
+    defender.moveTimer = BLOCKSTUN;
+    defender.currentMove = null;
+    spawnHitEffect(impactX, impactY, attacker.currentMove, isBigHit, true);
+  } else {
+    const scale = COMBO_SCALING[Math.min(attacker.comboHits-1, COMBO_SCALING.length-1)];
+    defender.hp -= Math.round(dmgFull*scale);
+    defender.vx = dir*md.knockback;
+    defender.state = 'hitstun';
+    defender.moveTimer = md.hitstun;
+    defender.currentMove = null;
+    defender.invulnFlash = 10;
+    spawnHitEffect(impactX, impactY, attacker.currentMove, isBigHit, false);
+    if(attacker.comboHits>=2){
+      showComboPopup(attacker.comboHits, attacker===p1);
+    }
+  }
+  defender.hp = clamp(defender.hp, 0, defender.hpMax);
+  updateHUD();
+  if(defender.hp<=0 && gameState==='fighting'){
+    endRound(attacker===p1 ? 'p1' : 'p2');
+  }
+}
+
+function updateFighterStun(f){
+  f.moveTimer--;
+  if(f.moveTimer<=0){
+    f.state = 'idle';
+  }
+}
+
+function updateFighterPhysics(f, moveDir){
+  if(f.attackCooldown>0) f.attackCooldown--;
+  if(f.specialCooldown>0) f.specialCooldown--;
+
+  // movimiento horizontal (solo si está en un estado accionable)
+  if(isActionable(f)){
+    if(moveDir!==0){
+      // la CPU nunca supera una velocidad máxima, aunque su personaje sea muy veloz,
+      // para que el ritmo de movimiento se note siempre controlado y predecible
+      const spd = f.isCPU ? Math.min(f.def.speed, CPU_MAX_SPEED) : f.def.speed;
+      f.vx = moveDir * spd;
+      f.state = f.onSurface ? 'walk' : 'jump';
+    } else if(f.onSurface){
+      f.vx = 0;
+      if(f.state==='walk') f.state='idle';
+    }
+  } else if(f.state==='hitstun' || f.state==='blockstun'){
+    f.vx *= 0.85;
+  }
+
+  f.x += f.vx;
+  f.x = clamp(f.x, STAGE_LEFT, STAGE_RIGHT);
+
+  // gravedad y salto (con aterrizaje sobre plataformas del escenario, no solo el suelo)
+  const prevY = f.y;
+  f.vy += GRAVITY;
+  f.y += f.vy;
+
+  let landedY = null;
+  if(f.vy >= 0){
+    const stage = currentStage || STAGES.claro;
+    for(const pf of (stage.platforms||[])){
+      const pTop = GROUND_Y - pf.h;
+      const overlapsX = (f.x+FIGHTER_W/2) > (pf.x-pf.w/2) && (f.x-FIGHTER_W/2) < (pf.x+pf.w/2);
+      // solo aterriza si venía cayendo desde encima de la plataforma (atraviesa su borde superior)
+      if(overlapsX && prevY <= pTop && f.y >= pTop){
+        if(landedY===null || pTop < landedY) landedY = pTop;
+      }
+    }
+  }
+
+  if(landedY !== null){
+    f.y = landedY;
+    f.vy = 0;
+    f.onSurface = true;
+    if(f.state==='jump') f.state='idle';
+  } else if(f.y >= GROUND_Y){
+    f.y = GROUND_Y;
+    f.vy = 0;
+    f.onSurface = true;
+    if(f.state==='jump') f.state='idle';
+  } else {
+    f.onSurface = false;
+  }
+
+  if(f.invulnFlash>0) f.invulnFlash--;
+}
+
+function tryJump(f){
+  if(!isActionable(f)) return;
+  if(!f.onSurface) return;
+  f.vy = f.def.jump;
+  f.state = 'jump';
+}
+
+// Comprueba si hay algún obstáculo del escenario entre dos posiciones X,
+// sin importar la altura: se usa para decidir si conviene saltar antes de
+// disparar una flecha en línea recta.
+function obstacleBetween(xa, xb){
+  const stage = currentStage || STAGES.claro;
+  const lo = Math.min(xa,xb), hi = Math.max(xa,xb);
+  return stage.obstacles.some(o => o.x > lo && o.x < hi);
+}
+
+// Comprueba si hay un obstáculo justo por delante del luchador en la dirección
+// en la que se mueve, dentro de una distancia en la que conviene saltar ya.
+function aiObstacleAhead(f, moveDir){
+  if(moveDir===0) return false;
+  const stage = currentStage || STAGES.claro;
+  for(const o of stage.obstacles){
+    const obLeft = o.x - o.w/2;
+    const obRight = o.x + o.w/2;
+    const aheadDist = moveDir>0
+      ? obLeft - (f.x + FIGHTER_W/2)
+      : (f.x - FIGHTER_W/2) - obRight;
+    if(aheadDist > 0 && aheadDist < 60) return true;
+  }
+  return false;
+}
+
+// ---------------- IA del oponente (solo en modo 1 jugador) ----------------
+function updateAI(){
+  aiTimer--;
+  const dx = p1.x - p2.x;
+  const dist = Math.abs(dx);
+  const isRangedAI = p2.def.kind==='archer';
+
+  // Mientras esté en el aire superando un obstáculo, ignora cualquier nueva
+  // decisión y mantiene el rumbo fijo: así no se queda a medio camino porque
+  // el temporizador de decisión cambió de opinión en pleno salto.
+  if(p2.state==='jump' && p2.aiObstacleJumpDir){
+    return p2.aiObstacleJumpDir;
+  }
+  if(p2.onSurface) p2.aiObstacleJumpDir = 0; // ya aterrizó (suelo o plataforma): libre para decidir de nuevo
+
+  if(aiTimer<=0){
+    aiTimer = Math.floor(rand(14,26));
+    aiDecision.block = false;
+    aiDecision.jump = false;
+    aiDecision.move = 0;
+
+    // Si hay un obstáculo físicamente entre ambos, la distancia en línea recta
+    // engaña a la IA (parece "cerca" aunque no pueda golpear de verdad), así
+    // que en ese caso se comporta como si tuviera que acercarse igualmente.
+    const blockedByObstacle = obstacleBetween(p1.x, p2.x);
+
+    if(isRangedAI && dist > 160 && p2.specialCooldown<=0 && Math.random()<0.55){
+      aiDecision.attack = 'special';
+      aiDecision.move = 0; // se queda quieto para disparar a distancia
+    } else if(dist > 150 || blockedByObstacle){
+      aiDecision.move = dx>0 ? 1 : -1; // acercarse
+      aiDecision.attack = null;
+    } else if(dist < 55){
+      const r = Math.random();
+      if(r<0.45) aiDecision.attack = 'light';
+      else if(r<0.68) aiDecision.attack = 'heavy';
+      else if(r<0.82) aiDecision.attack = 'special';
+      else if(r<0.93){ aiDecision.block = true; }
+      else { aiDecision.move = dx>0 ? -1 : 1; } // retroceder
+    } else {
+      const r = Math.random();
+      if(r<0.5) aiDecision.move = dx>0 ? 1 : -1;
+      else if(r<0.7) aiDecision.block = true;
+      else aiDecision.attack = null;
+    }
+  }
+
+  p2.blocking = false;
+  if(isActionable(p2)){
+    if(isRangedAI && aiDecision.attack==='special' && dist>150){
+      // el arquero dispara a distancia sin necesidad de acercarse; si hay un
+      // obstáculo entre ambos, salta primero para que la flecha salga con
+      // arco y pueda pasar por encima
+      if(p2.onSurface && obstacleBetween(p2.x, p1.x)){
+        tryJump(p2);
+      }
+      startMove(p2, 'special');
+      aiDecision.attack = null;
+    } else if(aiDecision.attack && dist < 90){
+      startMove(p2, aiDecision.attack);
+      aiDecision.attack = null;
+    } else if(aiDecision.block && dist < 100){
+      p2.blocking = true;
+    }
+  }
+
+  // salta automáticamente si hay un obstáculo justo delante en su dirección de avance
+  if(isActionable(p2) && p2.onSurface && aiObstacleAhead(p2, aiDecision.move)){
+    tryJump(p2);
+    p2.aiObstacleJumpDir = aiDecision.move; // se compromete a esta dirección hasta aterrizar
+  }
+
+  // si el jugador está apoyado en una plataforma elevada y la CPU ya está lo
+  // bastante cerca en horizontal, salta para perseguirlo hasta allí en vez de
+  // quedarse abajo esperando a que baje
+  if(isActionable(p2) && p2.onSurface && p1.onSurface && p1.y < GROUND_Y - 20 && dist < 240){
+    tryJump(p2);
+    p2.aiObstacleJumpDir = dx>0 ? 1 : -1; // se compromete a acercarse hacia el jugador durante el salto
+  }
+
+  return aiDecision.move;
+}
+
+// ---------------- Bucle de combate ----------------
+function updateFighting(){
+  // temporizador de asalto
+  const elapsedSec = (performance.now()-roundStartTs)/1000;
+  roundTimeLeft = Math.max(0, ROUND_TIME - elapsedSec);
+  $('timerBox').textContent = Math.ceil(roundTimeLeft);
+  if(roundTimeLeft<=0){
+    resolveTimeout();
+    return;
+  }
+
+  // entrada de Jugador 1
+  let p1Move = 0;
+  if(isActionable(p1)){
+    if(keys['a']) p1Move -= 1;
+    if(keys['d']) p1Move += 1;
+  }
+  p1.blocking = false;
+  if(isActionable(p1) && keys['s']){
+    p1.blocking = true;
+  }
+
+  // entrada de Jugador 2 (humano) o decisión de la IA
+  let p2Move = 0;
+  if(isTwoPlayer){
+    if(isActionable(p2)){
+      if(keys['arrowleft']) p2Move -= 1;
+      if(keys['arrowright']) p2Move += 1;
+    }
+    p2.blocking = false;
+    if(isActionable(p2) && keys['arrowdown']){
+      p2.blocking = true;
+    }
+  } else {
+    p2Move = updateAI();
+  }
+
+  // orientación: cada luchador mira al otro salvo mientras ataca (ya fijada al iniciar el golpe)
+  if(isActionable(p1)) p1.facing = (p2.x >= p1.x) ? 1 : -1;
+  if(isActionable(p2)) p2.facing = (p1.x >= p2.x) ? 1 : -1;
+
+  updateFighterPhysics(p1, p1.blocking?0:p1Move);
+  updateFighterPhysics(p2, p2.blocking?0:p2Move);
+
+  resolveObstacles(p1);
+  resolveObstacles(p2);
+
+  if(p1.state==='light'||p1.state==='heavy'||p1.state==='special') updateFighterMove(p1, p2);
+  else if(p1.state==='hitstun'||p1.state==='blockstun') updateFighterStun(p1);
+
+  if(p2.state==='light'||p2.state==='heavy'||p2.state==='special') updateFighterMove(p2, p1);
+  else if(p2.state==='hitstun'||p2.state==='blockstun') updateFighterStun(p2);
+
+  updateProjectiles();
+  updateHitEffects();
+
+  // separación mínima para que no se superpongan (solo en el suelo: en el aire se puede saltar por encima)
+  const bothOnGround = p1.onSurface && p2.onSurface;
+  const minDist = FIGHTER_W+6;
+  if(bothOnGround && Math.abs(p1.x-p2.x) < minDist){
+    const push = (minDist-Math.abs(p1.x-p2.x))/2;
+    const dir = p1.x < p2.x ? -1 : 1;
+    p1.x = clamp(p1.x + dir*push, STAGE_LEFT, STAGE_RIGHT);
+    p2.x = clamp(p2.x - dir*push, STAGE_LEFT, STAGE_RIGHT);
+  }
+}
+
+function resolveObstacles(f){
+  const stage = currentStage || STAGES.claro;
+  for(const o of stage.obstacles){
+    const obLeft = o.x - o.w/2;
+    const obRight = o.x + o.w/2;
+    const obTopY = GROUND_Y - o.h;
+    const overlapsX = (f.x+FIGHTER_W/2) > obLeft && (f.x-FIGHTER_W/2) < obRight;
+    const tooLowToClear = f.y > obTopY; // no ha saltado lo bastante alto para superarlo
+    if(overlapsX && tooLowToClear){
+      if(f.x < o.x){
+        f.x = obLeft - FIGHTER_W/2;
+      } else {
+        f.x = obRight + FIGHTER_W/2;
+      }
+      f.x = clamp(f.x, STAGE_LEFT, STAGE_RIGHT);
+    }
+  }
+}
+
+function resolveTimeout(){
+  gameState = 'roundEnd';
+  if(p1.hp === p2.hp){
+    showBanner('¡EMPATE! Repitiendo asalto', 1500);
+    setTimeout(()=>{ resetRound(); gameState='fighting'; }, 1500);
+  } else if(p1.hp > p2.hp){
+    endRound('p1', true);
+  } else {
+    endRound('p2', true);
+  }
+}
+
+function endRound(winner, byTimeout){
+  if(gameState==='roundEnd' && !byTimeout) return;
+  gameState = 'roundEnd';
+  if(winner==='p1') roundsWonP1++; else roundsWonP2++;
+  updateHUD();
+
+  const text = winner==='p1' ? `${p1.def.name} gana el asalto` : `${p2.def.name} gana el asalto`;
+  showBanner(byTimeout ? `¡TIEMPO! ${text}` : `¡K.O.! ${text}`, 1700);
+
+  setTimeout(()=>{
+    if(roundsWonP1>=roundsToWinCurrent || roundsWonP2>=roundsToWinCurrent){
+      showMatchOver();
+    } else {
+      resetRound();
+      gameState = 'fighting';
+    }
+  }, 1700);
+}
+
+function showMatchOver(){
+  gameState = 'matchOver';
+  const p1Won = roundsWonP1 > roundsWonP2;
+
+  if(gameMode==='story'){
+    if(p1Won){
+      storyIndex++;
+      if(storyIndex >= storyQueue.length){
+        showStoryEnding();
+      } else {
+        showStoryIntro(true);
+      }
+    } else {
+      showStoryDefeat();
+    }
+    return;
+  }
+
+  if(gameMode==='adventure'){
+    resolveAdventureFightResult(p1Won);
+    return;
+  }
+
+  if(isTwoPlayer){
+    $('matchOverTitle').textContent = p1Won ? '¡Gana el Jugador 1!' : '¡Gana el Jugador 2!';
+    $('matchOverTitle').style.color = 'var(--accent)';
+    $('matchOverText').textContent = p1Won
+      ? `${p1.def.name} (Jugador 1) se alza como vencedor del duelo.`
+      : `${p2.def.name} (Jugador 2) se alza como vencedor del duelo.`;
+  } else {
+    $('matchOverTitle').textContent = p1Won ? '¡Victoria!' : 'Derrota...';
+    $('matchOverTitle').style.color = p1Won ? 'var(--accent)' : 'var(--danger)';
+    $('matchOverText').textContent = p1Won
+      ? `${p1.def.name} ha demostrado ser el mejor luchador de Nexoria.`
+      : `${p2.def.name} se alza como vencedor de este duelo. ¿Otra oportunidad?`;
+  }
+  $('screenMatchOver').classList.remove('hidden');
+}
+
+// ---------------- Modo Historia ----------------
+const STORY_ORDER = ['kaida','oniAmarillo','oniRojo','arquero','monjeTerra','oniAzul','oniSombrio'];
+const STORY_STAGE_FOR = { kaida:'claro', oniAmarillo:'claro', oniRojo:'bosque', arquero:'cueva', monjeTerra:'bosque', oniAzul:'cueva', oniSombrio:'templo' };
+
+function buildStoryQueue(playerId){
+  const queue = STORY_ORDER.filter(id=>id!==playerId).map(id=>({
+    fighterId:id, stageId:STORY_STAGE_FOR[id], isBoss:false
+  }));
+  queue.push({ fighterId:'lordUmbra', stageId:'templo', isBoss:true });
+  return queue;
+}
+
+function storyIntroText(entry, playerName){
+  const name = FIGHTERS[entry.fighterId].name;
+  if(entry.isBoss){
+    return `En las profundidades del Templo Umbrío, ${name}, la Sombra del Vacío encarnada, aguarda a ${playerName}. Este es el desafío final.`;
+  }
+  const lines = {
+    kaida: `Una ninja rival, ${name}, desafía a ${playerName} en campo abierto.`,
+    oniRojo: `${name} emerge entre los troncos caídos del Linde del Bosque, bloqueando el camino.`,
+    arquero: `${name} acecha entre los ecos de la cueva, arco en mano.`,
+    oniAzul: `${name} aprovecha las sombras de la cueva para tender una emboscada.`,
+    oniSombrio: `El oni más temible, ${name}, custodia la entrada al Templo Umbrío.`
+  };
+  return lines[entry.fighterId] || `${name} se interpone en el camino de ${playerName}.`;
+}
+
+function startStoryMode(){
+  storyPlayerFighterId = selectedIdP1;
+  storyQueue = buildStoryQueue(storyPlayerFighterId);
+  storyIndex = 0;
+  roundsToWinCurrent = 1;
+  showStoryIntro(false);
+}
+
+function showStoryIntro(isVictoryTransition){
+  const entry = storyQueue[storyIndex];
+  const playerName = FIGHTERS[storyPlayerFighterId].name;
+  const totalFights = storyQueue.length;
+  $('storyIntroTitle').textContent = entry.isBoss
+    ? '¡El desafío final!'
+    : `Combate ${storyIndex+1} de ${totalFights}`;
+  const prefix = isVictoryTransition ? '¡Victoria! ' : '';
+  $('storyIntroText').textContent = prefix + storyIntroText(entry, playerName);
+  $('hud').classList.add('hidden');
+  $('screenStoryIntro').classList.remove('hidden');
+}
+
+function showStoryDefeat(){
+  const entry = storyQueue[storyIndex];
+  $('storyDefeatText').textContent = `${FIGHTERS[entry.fighterId].name} ha sido demasiado para ${FIGHTERS[storyPlayerFighterId].name} esta vez.`;
+  $('screenStoryDefeat').classList.remove('hidden');
+}
+
+function showStoryEnding(){
+  $('storyEndingText').textContent = `${FIGHTERS[storyPlayerFighterId].name} ha derrotado a Lord Umbra y devuelto el equilibrio a Nexoria. La Sombra del Vacío se disipa... por ahora.`;
+  $('screenStoryEnding').classList.remove('hidden');
+}
+
+// ---------------- Modo Aventura ----------------
+
+// Guarda el progreso usando el almacenamiento persistente de artefactos.
+// Si no está disponible (por ejemplo, al abrir el archivo fuera de Claude.ai),
+// falla en silencio: el progreso simplemente dura solo la sesión actual.
+// Determina qué mecanismo de guardado está realmente disponible, sin
+// depender de si ya existe una partida guardada o no.
+function detectAdventureSaveCapability(){
+  if(window.storage) return 'cloud';
+  try{
+    localStorage.setItem('__adventure_probe__','1');
+    localStorage.removeItem('__adventure_probe__');
+    return 'local';
+  }catch(e){
+    return 'none';
+  }
+}
+
+async function saveAdventure(){
+  const payload = JSON.stringify({
+    coins: adventureCoins,
+    owned: adventureOwned,
+    levels: adventureLevels,
+    fighter: adventureFighterId
+  });
+  if(adventureSaveMode==='cloud'){
+    try{ await withTimeout(window.storage.set(ADVENTURE_SAVE_KEY, payload, false), 2500); return; }
+    catch(e){ /* si falla, probamos el respaldo local igualmente */ }
+  }
+  try{ localStorage.setItem(ADVENTURE_SAVE_KEY, payload); }
+  catch(e){ /* ningún almacenamiento disponible: el progreso solo dura esta sesión */ }
+}
+
+// Si window.storage se quedara colgado (una promesa que nunca resuelve ni
+// rechaza, por ejemplo por alguna restricción del entorno), un simple
+// try/catch no serviría de nada: hay que forzar un límite de tiempo para
+// que el juego nunca quede esperando para siempre.
+function withTimeout(promise, ms){
+  return Promise.race([
+    promise,
+    new Promise((_, reject)=> setTimeout(()=>reject(new Error('timeout de almacenamiento')), ms))
+  ]);
+}
+
+async function loadAdventure(){
+  adventureCoins = 100;
+  adventureOwned = { ren:true };
+  adventureLevels = {};
+  adventureSaveMode = 'none';
+  try{
+    adventureSaveMode = detectAdventureSaveCapability();
+
+    let raw = null;
+    if(adventureSaveMode==='cloud'){
+      try{
+        const res = await withTimeout(window.storage.get(ADVENTURE_SAVE_KEY, false), 2500);
+        if(res && res.value) raw = res.value;
+      }catch(e){ /* no hay partida guardada, tardó demasiado, o no está disponible */ }
+    } else if(adventureSaveMode==='local'){
+      try{ raw = localStorage.getItem(ADVENTURE_SAVE_KEY); }catch(e){ /* ignorar */ }
+    }
+
+    if(raw){
+      try{
+        const data = JSON.parse(raw);
+        if(typeof data.coins==='number') adventureCoins = data.coins;
+        if(data.owned) adventureOwned = { ren:true, ...data.owned };
+        if(data.levels) adventureLevels = data.levels;
+        if(data.fighter && adventureOwned[data.fighter]) adventureFighterId = data.fighter;
+      }catch(e){ /* datos corruptos: se ignoran y se usan valores por defecto */ }
+    }
+  }catch(e){
+    // Red de seguridad final: pase lo que pase (incluidas peculiaridades de
+    // algunos navegadores al acceder a almacenamiento), el Modo Aventura
+    // siempre debe poder abrirse con valores por defecto, nunca quedarse
+    // colgado a medias por un error no previsto.
+    adventureSaveMode = 'none';
+  }
+}
+
+async function resetAdventureProgress(){
+  adventureCoins = 100;
+  adventureOwned = { ren:true };
+  adventureLevels = {};
+  adventureFighterId = null;
+  if(window.storage){
+    try{ await withTimeout(window.storage.delete(ADVENTURE_SAVE_KEY, false), 2500); }catch(e){ /* ignorar */ }
+  }
+  try{ localStorage.removeItem(ADVENTURE_SAVE_KEY); }catch(e){ /* ignorar */ }
+  buildAdventureHub();
+}
+
+function adventureUpgradeCost(level){
+  return 50 + level*40;
+}
+
+// Aplica las mejoras compradas sobre una copia de las estadísticas base, sin
+// modificar nunca el objeto original de FIGHTERS (que usan Versus e Historia).
+function getAdventureDef(fighterId){
+  const base = FIGHTERS[fighterId];
+  const lvl = adventureLevels[fighterId] || 0;
+  if(lvl<=0) return base;
+  return {
+    ...base,
+    lightDmg: base.lightDmg + lvl*1,
+    heavyDmg: base.heavyDmg + lvl*2,
+    specialDmg: base.specialDmg + lvl*3,
+    hpMax: base.hpMax + lvl*8,
+    speed: Math.round((base.speed + lvl*0.15)*100)/100
+  };
+}
+
+function pickAdventureOpponent(){
+  const isElite = Math.random() < 0.08; // encuentro raro contra Lord Umbra, con mejor recompensa
+  const fighterId = isElite ? 'lordUmbra' : FIGHTER_ORDER[Math.floor(Math.random()*FIGHTER_ORDER.length)];
+  const stageId = STAGE_ORDER[Math.floor(Math.random()*STAGE_ORDER.length)];
+  return { fighterId, stageId, isElite };
+}
+
+function buildAdventureHub(){
+  $('adventureCoinsText').textContent = adventureCoins;
+  const statusEl = $('adventureSaveStatus');
+  if(adventureSaveMode==='cloud'){
+    statusEl.textContent = '💾 El progreso se guarda automáticamente.';
+  } else if(adventureSaveMode==='local'){
+    statusEl.textContent = '💾 El progreso se guarda en este navegador (localStorage).';
+  } else {
+    statusEl.textContent = '⚠️ No se pudo guardar el progreso; solo durará esta sesión.';
+  }
+  // si no hay luchador elegido, se elige uno tuyo (antes «Luchar» no hacía nada sin avisar)
+  if(!adventureFighterId || !adventureOwned[adventureFighterId]) adventureFighterId = FIGHTER_ORDER.find(id => adventureOwned[id]) || 'ren';
+  const hint = $('adventureHint');
+  if(hint) hint.textContent = 'Luchas con: ' + FIGHTERS[adventureFighterId].name + ' (toca otro de los tuyos para cambiar)';
+  const grid = $('adventureGrid');
+  grid.innerHTML = '';
+  FIGHTER_ORDER.forEach(id=>{
+    const f = FIGHTERS[id];
+    const owned = !!adventureOwned[id];
+    const card = document.createElement('div');
+    card.className = 'fighter-card' + (id===adventureFighterId ? ' selected' : '') + (owned ? '' : ' locked');
+    card.dataset.id = id;
+    if(owned){
+      const level = adventureLevels[id] || 0;
+      const maxed = level >= ADVENTURE_MAX_LEVEL;
+      const cost = adventureUpgradeCost(level);
+      card.innerHTML = `
+        <div class="fighter-portrait" style="background:${f.color}22; border:2px solid ${f.color};">${f.icon}</div>
+        <div class="fighter-name">${f.name}</div>
+        <div class="fighter-desc">Nivel ${level}/${ADVENTURE_MAX_LEVEL}</div>
+        <button class="btn-mini" data-action="upgrade" data-id="${id}" ${maxed?'disabled':''}>${maxed?'Nivel máximo':('Mejorar ('+cost+' 🪙)')}</button>
+      `;
+    } else {
+      const price = ADVENTURE_PRICES[id];
+      card.innerHTML = `
+        <div class="fighter-portrait" style="background:#1a1a1a; border:2px solid #444;">🔒</div>
+        <div class="fighter-name">${f.name}</div>
+        <div class="fighter-desc">Bloqueado</div>
+        <button class="btn-mini" data-action="buy" data-id="${id}">Comprar (${price} 🪙)</button>
+      `;
+    }
+    grid.appendChild(card);
+  });
+  $('btnAdventureFight').disabled = !(adventureFighterId && adventureOwned[adventureFighterId]);
+}
+
+function startAdventureFight(){
+  adventureOpponentEntry = pickAdventureOpponent();
+  gameMode = 'adventure';
+  roundsToWinCurrent = 1;
+  roundsWonP1 = 0; roundsWonP2 = 0;
+  $('screenAdventureHub').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  const showTouch = isTouchDevice;
+  $('touchpad').classList.toggle('hidden', !showTouch);
+  $('touchactions').classList.toggle('hidden', !showTouch);
+  resetRound();
+  gameState = 'fighting';
+  ensureGameLoopStarted();
+}
+
+function resolveAdventureFightResult(p1Won){
+  let delta;
+  if(p1Won){
+    delta = 35 + Math.floor(Math.random()*16);
+    if(adventureOpponentEntry.isElite) delta += 100;
+  } else {
+    delta = -(10 + Math.floor(Math.random()*11));
+  }
+  adventureCoins = Math.max(0, adventureCoins + delta);
+  saveAdventure().catch(()=>{});
+  showAdventureResult(p1Won, delta);
+}
+
+function showAdventureResult(p1Won, delta){
+  $('hud').classList.add('hidden');
+  const eliteTag = adventureOpponentEntry.isElite ? ' (¡Lord Umbra, encuentro especial!)' : '';
+  $('adventureResultTitle').textContent = p1Won ? '¡Victoria!' : 'Derrota...';
+  $('adventureResultTitle').style.color = p1Won ? 'var(--accent)' : 'var(--danger)';
+  const sign = delta>=0 ? '+' : '';
+  $('adventureResultText').textContent = `${sign}${delta} monedas${eliteTag}. Total: ${adventureCoins} 🪙`;
+  $('screenAdventureResult').classList.remove('hidden');
+}
+
+let bannerTimeoutId = null;
+function showBanner(text, duration){
+  const el = $('centerBanner');
+  el.textContent = text;
+  el.style.opacity = 1;
+  if(bannerTimeoutId) clearTimeout(bannerTimeoutId);
+  bannerTimeoutId = setTimeout(()=>{ el.style.opacity = 0; }, duration||1200);
+}
+
+// ---------------- HUD ----------------
+function updateHUD(){
+  if(!p1||!p2) return;
+  $('p1Health').style.width = clamp(p1.hp/p1.hpMax*100,0,100)+'%';
+  $('p2Health').style.width = clamp(p2.hp/p2.hpMax*100,0,100)+'%';
+  renderDots('p1Dots', roundsWonP1);
+  renderDots('p2Dots', roundsWonP2);
+  $('p1SpecialLabel').textContent = p1.def.specialName;
+  $('p2SpecialLabel').textContent = p2.def.specialName;
+}
+
+function updateCooldownBars(){
+  if(!p1||!p2) return;
+  setSpecialBar('p1SpecialBar', p1);
+  setSpecialBar('p2SpecialBar', p2);
+}
+function setSpecialBar(id, f){
+  const ready = f.specialCooldown<=0;
+  const pct = ready ? 100 : Math.round((1 - f.specialCooldown/SPECIAL_COOLDOWN)*100);
+  const fill = $(id);
+  fill.style.width = pct+'%';
+  fill.style.background = ready
+    ? 'linear-gradient(90deg,#facc15,#ca8a04)'
+    : 'linear-gradient(90deg,#5a5040,#3a3226)';
+}
+
+let comboPopupTimeoutL = null, comboPopupTimeoutR = null;
+function showComboPopup(hits, isP1){
+  const id = isP1 ? 'comboPopupLeft' : 'comboPopupRight';
+  const el = $(id);
+  el.textContent = `¡COMBO x${hits}!`;
+  // combos más largos se ven más grandes y más "calientes" de color
+  const scale = Math.min(hits, 5);
+  const sizePx = 17 + scale*3.5;
+  const palette = ['#ff8a3d','#ff8a3d','#fb923c','#f87171','#facc15'];
+  el.style.fontSize = sizePx + 'px';
+  el.style.color = palette[Math.min(hits-2, palette.length-1)] || '#facc15';
+  el.classList.remove('show');
+  void el.offsetWidth; // fuerza el reinicio de la animación aunque el combo siga activo
+  el.classList.add('show');
+  const prevTimeout = isP1 ? comboPopupTimeoutL : comboPopupTimeoutR;
+  if(prevTimeout) clearTimeout(prevTimeout);
+  const t = setTimeout(()=>{ el.classList.remove('show'); }, 700);
+  if(isP1) comboPopupTimeoutL = t; else comboPopupTimeoutR = t;
+}
+function renderDots(id, won){
+  const el = $(id);
+  el.innerHTML = '';
+  for(let i=0;i<roundsToWinCurrent;i++){
+    const d = document.createElement('div');
+    d.className = 'dot' + (i<won ? ' won' : '');
+    el.appendChild(d);
+  }
+}
+
+// ---------------- Render ----------------
+function draw(){
+  drawStage();
+  if(p1 && p2){
+    drawFighter(p1);
+    drawFighter(p2);
+  }
+  drawProjectiles();
+  drawHitEffects();
+}
+
+function drawProjectiles(){
+  for(const p of projectiles){
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(p.facing,1);
+    // orienta la flecha según su trayectoria actual (sube, plana o cae) para
+    // que el arco parabólico se note visualmente
+    ctx.rotate(Math.atan2(p.vy, Math.abs(p.vx)));
+    // estela luminosa
+    const grad = ctx.createLinearGradient(-26,0,4,0);
+    grad.addColorStop(0,'rgba(255,240,150,0)');
+    grad.addColorStop(1,'rgba(255,240,150,0.85)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-26,-2,30,4);
+    // punta de la flecha
+    ctx.fillStyle = '#fff7cc';
+    ctx.beginPath();
+    ctx.moveTo(6,0); ctx.lineTo(-6,-5); ctx.lineTo(-6,5);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawStage(){
+  const s = currentStage || STAGES.claro;
+  const g = ctx.createLinearGradient(0,0,0,620);
+  g.addColorStop(0, s.skyTop);
+  g.addColorStop(1, s.skyBottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,900,620);
+
+  // siluetas de fondo
+  ctx.fillStyle = s.silhouette;
+  for(let i=0;i<10;i++){
+    const bx = i*100 + 20;
+    ctx.beginPath();
+    ctx.moveTo(bx,420); ctx.lineTo(bx+50,260); ctx.lineTo(bx+100,420);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // suelo
+  ctx.fillStyle = s.groundColor;
+  ctx.fillRect(0, GROUND_Y+4, 900, 620-GROUND_Y-4);
+  ctx.fillStyle = s.groundGlow;
+  ctx.fillRect(0, GROUND_Y+4, 900, 5);
+
+  // obstáculos del escenario
+  for(const o of s.obstacles){
+    drawObstacle(o);
+  }
+
+  // plataformas elevadas
+  for(const pf of (s.platforms||[])){
+    drawPlatform(pf);
+  }
+}
+
+function drawPlatform(pf){
+  const left = pf.x - pf.w/2;
+  const top = GROUND_Y - pf.h;
+  // sombra proyectada en el suelo, para que se note la altura
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(pf.x, GROUND_Y+6, pf.w*0.42, 7, 0, 0, Math.PI*2);
+  ctx.fill();
+  // cuerpo de la plataforma
+  ctx.fillStyle = pf.base;
+  roundRect(left, top, pf.w, 16, 6);
+  ctx.fill();
+  ctx.fillStyle = pf.top;
+  ctx.fillRect(left, top, pf.w, 5);
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left+0.5, top+0.5, pf.w-1, 15);
+}
+
+function drawObstacle(o){
+  const left = o.x - o.w/2;
+  const top = GROUND_Y - o.h;
+  ctx.fillStyle = o.base;
+  roundRect(left, top, o.w, o.h+6, 5);
+  ctx.fill();
+  ctx.fillStyle = o.top;
+  ctx.fillRect(left, top, o.w, 6);
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left+0.5, top+0.5, o.w-1, o.h+5);
+}
+
+function drawFighter(f){
+  const flash = f.invulnFlash>0 && Math.floor(f.invulnFlash/3)%2===0;
+  ctx.save();
+  ctx.translate(f.x, f.y);
+  ctx.scale(f.facing,1);
+
+  // sombra
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0,4,20,6,0,0,Math.PI*2);
+  ctx.fill();
+
+  // leve respiración cuando está quieto, para que no se vea estático
+  const breathing = (f.state==='idle') ? Math.sin(performance.now()/450 + f.x*0.05)*1.4 : 0;
+  ctx.translate(0, breathing);
+
+  const bodyColor = flash ? '#ffffff' : f.def.color;
+
+  if(f.def.kind==='ninja'){
+    drawNinjaBody(f, bodyColor);
+  } else if(f.def.kind==='archer'){
+    drawArcherBody(f, bodyColor);
+  } else if(f.def.kind==='monk'){
+    drawMonkBody(f, bodyColor);
+  } else if(f.def.kind==='samurai'){
+    drawSamuraiBody(f, bodyColor);
+  } else {
+    drawOniBody(f, bodyColor);
+  }
+
+  // efectos de golpe
+  if(f.currentMove){
+    drawMoveEffect(f);
+  }
+  if(f.blocking){
+    ctx.fillStyle = 'rgba(56,189,248,0.25)';
+    roundRect(-FIGHTER_W/2-6, -FIGHTER_H, FIGHTER_W+12, FIGHTER_H, 8);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawNinjaBody(f, bodyColor){
+  const isFlash = bodyColor==='#ffffff';
+  const torsoTop = -FIGHTER_H*0.62, torsoH = FIGHTER_H*0.62;
+
+  // piernas
+  ctx.fillStyle = isFlash ? '#ffffff' : '#15301f';
+  roundRect(-FIGHTER_W/2+3, -FIGHTER_H*0.26, 9, FIGHTER_H*0.26, 3);
+  ctx.fill();
+  roundRect(FIGHTER_W/2-12, -FIGHTER_H*0.26, 9, FIGHTER_H*0.26, 3);
+  ctx.fill();
+
+  // torso con degradado, para dar volumen
+  ctx.fillStyle = isFlash ? '#ffffff' : bodyGradient(-FIGHTER_W/2, torsoTop, FIGHTER_W/2, torsoTop+torsoH, bodyColor);
+  roundRect(-FIGHTER_W/2, torsoTop, FIGHTER_W, torsoH, 7);
+  ctx.fill();
+
+  // hombreras
+  ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(f.def.color,-18);
+  ctx.beginPath(); ctx.ellipse(-FIGHTER_W/2+3,torsoTop+4,5,4,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(FIGHTER_W/2-3,torsoTop+4,5,4,0,0,Math.PI*2); ctx.fill();
+
+  // fajín con el color de acento y nudo central
+  ctx.fillStyle = f.def.accent;
+  ctx.fillRect(-FIGHTER_W/2-1, -FIGHTER_H*0.36, FIGHTER_W+2, 4);
+  ctx.fillStyle = shadeColor(f.def.color,-25);
+  ctx.fillRect(-3,-FIGHTER_H*0.37,6,7);
+
+  // cabeza
+  ctx.fillStyle = '#eafff1';
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.72,12,0,Math.PI*2);
+  ctx.fill();
+  // capucha superior
+  ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(bodyColor,-6);
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.755,12.5,Math.PI,0);
+  ctx.fill();
+  // banda de los ojos
+  ctx.fillStyle = '#111';
+  ctx.fillRect(-11,-FIGHTER_H*0.755,22,6);
+  // ojos brillantes con el color de acento
+  ctx.fillStyle = f.def.accent;
+  ctx.beginPath(); ctx.arc(-4.5,-FIGHTER_H*0.735,1.6,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(4.5,-FIGHTER_H*0.735,1.6,0,Math.PI*2); ctx.fill();
+  // cola del pañuelo ondeando al viento
+  ctx.strokeStyle = isFlash ? '#ffffff' : bodyColor;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  const wind = Math.sin(performance.now()/220)*4;
+  ctx.beginPath();
+  ctx.moveTo(-FIGHTER_W*0.32,-FIGHTER_H*0.76);
+  ctx.quadraticCurveTo(-FIGHTER_W*0.55,-FIGHTER_H*0.72+wind, -FIGHTER_W*0.72,-FIGHTER_H*0.65+wind*1.3);
+  ctx.stroke();
+}
+
+function drawMonkBody(f, bodyColor){
+  const isFlash = bodyColor==='#ffffff';
+  const torsoTop = -FIGHTER_H*0.6, torsoH = FIGHTER_H*0.6;
+
+  // túnica con degradado para dar volumen
+  ctx.fillStyle = isFlash ? '#ffffff' : bodyGradient(-FIGHTER_W/2-2, torsoTop, FIGHTER_W/2+2, torsoTop+torsoH, bodyColor);
+  roundRect(-FIGHTER_W/2-2, torsoTop, FIGHTER_W+4, torsoH, 6);
+  ctx.fill();
+  // pliegues verticales de la túnica
+  ctx.strokeStyle = isFlash ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 1;
+  for(const dx of [-7,0,7]){
+    ctx.beginPath();
+    ctx.moveTo(dx, torsoTop+6);
+    ctx.lineTo(dx*1.15, -FIGHTER_H*0.35);
+    ctx.stroke();
+  }
+  // franja de la túnica
+  ctx.fillStyle = f.def.accent;
+  ctx.fillRect(-FIGHTER_W/2-2, -FIGHTER_H*0.32, FIGHTER_W+4, 6);
+  // piernas
+  ctx.fillStyle = '#2e2618';
+  ctx.fillRect(-FIGHTER_W/2+2, -FIGHTER_H*0.22, 11, FIGHTER_H*0.22);
+  ctx.fillRect(FIGHTER_W/2-13, -FIGHTER_H*0.22, 11, FIGHTER_H*0.22);
+  // vendas envueltas en los antebrazos
+  ctx.strokeStyle = '#d8c9a8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-FIGHTER_W/2-4,-FIGHTER_H*0.42); ctx.lineTo(-FIGHTER_W/2+2,-FIGHTER_H*0.38);
+  ctx.moveTo(FIGHTER_W/2+4,-FIGHTER_H*0.42); ctx.lineTo(FIGHTER_W/2-2,-FIGHTER_H*0.38);
+  ctx.stroke();
+  // cabeza rapada
+  ctx.fillStyle = '#c9a876';
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.72,12,0,Math.PI*2);
+  ctx.fill();
+  // marca en la frente
+  ctx.fillStyle = f.def.accent;
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.79,1.8,0,Math.PI*2);
+  ctx.fill();
+  // cuentas de meditación en el cuello
+  ctx.strokeStyle = f.def.accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.6,9,0.2,Math.PI-0.2);
+  ctx.stroke();
+  for(let i=0;i<5;i++){
+    const t = 0.2 + (Math.PI-0.4)*(i/4);
+    ctx.fillStyle = f.def.accent;
+    ctx.beginPath();
+    ctx.arc(Math.cos(t)*9, -FIGHTER_H*0.6+Math.sin(t)*9, 1.4, 0, Math.PI*2);
+    ctx.fill();
+  }
+  // bastón apoyado tras la espalda
+  ctx.strokeStyle = '#5a4530';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(FIGHTER_W/2+4, -FIGHTER_H*0.95);
+  ctx.lineTo(FIGHTER_W/2+4, -FIGHTER_H*0.05);
+  ctx.stroke();
+  ctx.fillStyle = f.def.accent;
+  ctx.beginPath();
+  ctx.arc(FIGHTER_W/2+4, -FIGHTER_H*0.95, 5, 0, Math.PI*2);
+  ctx.fill();
+}
+
+function drawSamuraiBody(f, bodyColor){
+  const isFlash = bodyColor==='#ffffff';
+  const torsoTop = -FIGHTER_H*0.64, torsoH = FIGHTER_H*0.64;
+  const wind = Math.sin(performance.now()/260)*5;
+
+  // capa hecha jirones ondeando tras la espalda, con jirones de energía del vacío
+  ctx.strokeStyle = isFlash ? 'rgba(255,255,255,0.6)' : 'rgba(192,38,211,0.55)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for(let i=0;i<3;i++){
+    const off = (i-1)*7;
+    ctx.beginPath();
+    ctx.moveTo(-FIGHTER_W*0.3+off*0.3, torsoTop+4);
+    ctx.quadraticCurveTo(-FIGHTER_W*0.55+off, -FIGHTER_H*0.32+wind*0.5, -FIGHTER_W*0.7+off*1.3, -FIGHTER_H*0.1+wind);
+    ctx.stroke();
+  }
+
+  // torso: armadura oscura segmentada, con degradado
+  ctx.fillStyle = isFlash ? '#ffffff' : bodyGradient(-FIGHTER_W/2-2, torsoTop, FIGHTER_W/2+2, torsoTop+torsoH, bodyColor);
+  roundRect(-FIGHTER_W/2-2, torsoTop, FIGHTER_W+4, torsoH, 5);
+  ctx.fill();
+  // placas del peto
+  ctx.strokeStyle = isFlash ? 'rgba(255,255,255,0.5)' : 'rgba(192,38,211,0.4)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-FIGHTER_W/2-1, torsoTop+12); ctx.lineTo(FIGHTER_W/2+1, torsoTop+12);
+  ctx.moveTo(-FIGHTER_W/2-1, torsoTop+20); ctx.lineTo(FIGHTER_W/2+1, torsoTop+20);
+  ctx.stroke();
+  // franja de la faja con el color de acento
+  ctx.fillStyle = f.def.accent;
+  ctx.fillRect(-FIGHTER_W/2-2, -FIGHTER_H*0.34, FIGHTER_W+4, 4);
+
+  // hombreras con púas
+  ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(bodyColor,-10);
+  for(const side of [-1,1]){
+    ctx.beginPath();
+    ctx.ellipse(side*(FIGHTER_W/2), torsoTop+3, 6, 4.5, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = f.def.accent;
+    ctx.beginPath();
+    ctx.moveTo(side*(FIGHTER_W/2-2), torsoTop-1);
+    ctx.lineTo(side*(FIGHTER_W/2+1), torsoTop-7);
+    ctx.lineTo(side*(FIGHTER_W/2+4), torsoTop-1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(bodyColor,-10);
+  }
+
+  // piernas con grebas oscuras
+  ctx.fillStyle = isFlash ? '#ffffff' : '#100616';
+  ctx.fillRect(-FIGHTER_W/2+2, -FIGHTER_H*0.24, 10, FIGHTER_H*0.24);
+  ctx.fillRect(FIGHTER_W/2-12, -FIGHTER_H*0.24, 10, FIGHTER_H*0.24);
+
+  // katana envainada en la cadera
+  ctx.save();
+  ctx.translate(-FIGHTER_W/2-2, -FIGHTER_H*0.3);
+  ctx.rotate(-0.55);
+  ctx.fillStyle = '#2a1a30';
+  ctx.fillRect(-2.5,-2,26,4);
+  ctx.fillStyle = f.def.accent;
+  ctx.fillRect(-2.5,-2,5,4);
+  ctx.restore();
+
+  // cabeza: casco kabuto con cuernos curvos (maedate) y máscara mempo
+  ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(bodyColor,-4);
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.76,12.5,Math.PI,0);
+  ctx.fill();
+  // mempo (máscara facial oscura) con ojos brillantes
+  ctx.fillStyle = isFlash ? '#ffffff' : '#150a1a';
+  ctx.beginPath();
+  ctx.moveTo(-10,-FIGHTER_H*0.76);
+  ctx.lineTo(-8,-FIGHTER_H*0.62);
+  ctx.lineTo(8,-FIGHTER_H*0.62);
+  ctx.lineTo(10,-FIGHTER_H*0.76);
+  ctx.closePath();
+  ctx.fill();
+  const eyePulse = 0.6+0.4*Math.sin(performance.now()/300);
+  ctx.fillStyle = isFlash ? '#ffffff' : `rgba(232,121,249,${eyePulse})`;
+  ctx.beginPath(); ctx.arc(-4.5,-FIGHTER_H*0.735,1.8,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(4.5,-FIGHTER_H*0.735,1.8,0,Math.PI*2); ctx.fill();
+  // cuernos curvos del kabuto (maedate)
+  ctx.strokeStyle = f.def.accent;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-6,-FIGHTER_H*0.82);
+  ctx.quadraticCurveTo(-14,-FIGHTER_H*0.95, -9,-FIGHTER_H*1.05);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(6,-FIGHTER_H*0.82);
+  ctx.quadraticCurveTo(14,-FIGHTER_H*0.95, 9,-FIGHTER_H*1.05);
+  ctx.stroke();
+}
+
+function drawArcherBody(f, bodyColor){
+  const isFlash = bodyColor==='#ffffff';
+  const torsoTop = -FIGHTER_H*0.62, torsoH = FIGHTER_H*0.62;
+
+  ctx.fillStyle = isFlash ? '#ffffff' : bodyGradient(-FIGHTER_W/2, torsoTop, FIGHTER_W/2, torsoTop+torsoH, bodyColor);
+  roundRect(-FIGHTER_W/2, torsoTop, FIGHTER_W, torsoH, 6);
+  ctx.fill();
+  // piernas
+  ctx.fillStyle = '#3a3226';
+  ctx.fillRect(-FIGHTER_W/2+3, -FIGHTER_H*0.25, 10, FIGHTER_H*0.25);
+  ctx.fillRect(FIGHTER_W/2-13, -FIGHTER_H*0.25, 10, FIGHTER_H*0.25);
+
+  // aljaba con flechas asomando por encima del hombro
+  ctx.fillStyle = '#5a4530';
+  ctx.save();
+  ctx.translate(-FIGHTER_W/2+4, -FIGHTER_H*0.7);
+  ctx.rotate(-0.3);
+  ctx.fillRect(-4,0,8,20);
+  ctx.restore();
+  for(const off of [-4,0,4]){
+    ctx.strokeStyle = off===0 ? f.def.accent : '#c9c2a8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-FIGHTER_W/2+2+off*0.4, -FIGHTER_H*0.92);
+    ctx.lineTo(-FIGHTER_W/2-2+off*0.6, -FIGHTER_H*0.74);
+    ctx.stroke();
+  }
+
+  // capucha (con sombra sobre el rostro)
+  ctx.fillStyle = '#eee6cf';
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.72,11,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(bodyColor,-10);
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.755,11.5,Math.PI*0.95,Math.PI*2.05);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0,-FIGHTER_H*0.7,7,5,0,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = f.def.accent;
+  ctx.fillRect(-10,-FIGHTER_H*0.78,20,4);
+
+  // arco en la mano delantera
+  ctx.strokeStyle = '#8a6d3a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(FIGHTER_W/2+3, -FIGHTER_H*0.35, 17, -Math.PI*0.62, Math.PI*0.62);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(251,191,36,0.7)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(FIGHTER_W/2+3-17*Math.cos(Math.PI*0.62), -FIGHTER_H*0.35-17*Math.sin(Math.PI*0.62));
+  ctx.lineTo(FIGHTER_W/2+3-17*Math.cos(Math.PI*0.62), -FIGHTER_H*0.35+17*Math.sin(Math.PI*0.62));
+  ctx.stroke();
+  // franja de acento
+  ctx.fillStyle = f.def.accent;
+  ctx.fillRect(-FIGHTER_W/2,-FIGHTER_H*0.62,FIGHTER_W,3);
+}
+
+function drawOniBody(f, bodyColor){
+  const isFlash = bodyColor==='#ffffff';
+  const torsoTop = -FIGHTER_H*0.62, torsoH = FIGHTER_H*0.62;
+
+  // torso musculoso con degradado
+  ctx.fillStyle = isFlash ? '#ffffff' : bodyGradient(-FIGHTER_W/2-3, torsoTop, FIGHTER_W/2+3, torsoTop+torsoH, bodyColor);
+  roundRect(-FIGHTER_W/2-3, torsoTop, FIGHTER_W+6, torsoH, 5);
+  ctx.fill();
+  // línea de músculos abdominales/pectorales
+  ctx.strokeStyle = isFlash ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.25)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(0, torsoTop+7); ctx.lineTo(0, -FIGHTER_H*0.32);
+  ctx.moveTo(-7, torsoTop+9); ctx.lineTo(7, torsoTop+9);
+  ctx.moveTo(-6, torsoTop+16); ctx.lineTo(6, torsoTop+16);
+  ctx.stroke();
+
+  // taparrabo con ribete
+  ctx.fillStyle = '#e8d9a8';
+  ctx.fillRect(-FIGHTER_W/2-3, -FIGHTER_H*0.28, FIGHTER_W+6, FIGHTER_H*0.14);
+  ctx.fillStyle = '#8a6d3a';
+  ctx.fillRect(-FIGHTER_W/2-3, -FIGHTER_H*0.28, FIGHTER_W+6, 2.2);
+
+  // piernas
+  ctx.fillStyle = isFlash ? '#ffffff' : shadeColor(f.def.color,-12);
+  ctx.fillRect(-FIGHTER_W/2, -FIGHTER_H*0.14, 12, FIGHTER_H*0.14);
+  ctx.fillRect(FIGHTER_W/2-12, -FIGHTER_H*0.14, 12, FIGHTER_H*0.14);
+
+  // accesorio propio de cada oni (arma o marca), dibujado tras la cabeza
+  drawOniBackAccessory(f, isFlash);
+
+  // cabeza
+  ctx.fillStyle = isFlash ? '#ffffff' : f.def.accent;
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.74,13,0,Math.PI*2);
+  ctx.fill();
+
+  // cuernos con estrías
+  ctx.fillStyle = '#e8e0c8';
+  ctx.beginPath();
+  ctx.moveTo(-8,-FIGHTER_H*0.82); ctx.lineTo(-12,-FIGHTER_H*0.98); ctx.lineTo(-4,-FIGHTER_H*0.85);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(8,-FIGHTER_H*0.82); ctx.lineTo(12,-FIGHTER_H*0.98); ctx.lineTo(4,-FIGHTER_H*0.85);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(-9,-FIGHTER_H*0.87); ctx.lineTo(-6,-FIGHTER_H*0.9); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(9,-FIGHTER_H*0.87); ctx.lineTo(6,-FIGHTER_H*0.9); ctx.stroke();
+
+  // cejas fruncidas (expresión de furia)
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-9,-FIGHTER_H*0.795); ctx.lineTo(-3,-FIGHTER_H*0.775);
+  ctx.moveTo(9,-FIGHTER_H*0.795); ctx.lineTo(3,-FIGHTER_H*0.775);
+  ctx.stroke();
+
+  // ojos
+  ctx.fillStyle = '#ffe14d';
+  ctx.fillRect(-7,-FIGHTER_H*0.76,3,3);
+  ctx.fillRect(4,-FIGHTER_H*0.76,3,3);
+
+  // colmillos
+  ctx.fillStyle = '#fff8e0';
+  ctx.beginPath();
+  ctx.moveTo(-4,-FIGHTER_H*0.685); ctx.lineTo(-2.3,-FIGHTER_H*0.645); ctx.lineTo(-1,-FIGHTER_H*0.685);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(4,-FIGHTER_H*0.685); ctx.lineTo(2.3,-FIGHTER_H*0.645); ctx.lineTo(1,-FIGHTER_H*0.685);
+  ctx.closePath(); ctx.fill();
+}
+
+// Cada oni lleva su propia arma o marca a la espalda, coherente con su
+// especial, en vez de que todos compartan el mismo garrote.
+function drawOniBackAccessory(f, isFlash){
+  const id = f.def.id;
+  if(id==='oniRojo'){
+    // garrote (kanabo), su arma característica
+    ctx.fillStyle = '#5a4530';
+    ctx.fillRect(FIGHTER_W/2+2, -FIGHTER_H*0.68, 5, FIGHTER_H*0.55);
+    ctx.fillStyle = '#3a2c1e';
+    for(let i=-1;i<=1;i++){ ctx.fillRect(FIGHTER_W/2, -FIGHTER_H*0.6+i*7, 9, 2.4); }
+  } else if(id==='oniAzul'){
+    // cadena enrollada al hombro, a juego con su látigo de sombra
+    ctx.strokeStyle = isFlash ? '#ffffff' : '#7fb8e0';
+    ctx.lineWidth = 2.2;
+    for(let i=0;i<3;i++){
+      ctx.beginPath();
+      ctx.arc(FIGHTER_W/2+1, -FIGHTER_H*0.58-i*4.5, 5, 0.2, Math.PI*1.9);
+      ctx.stroke();
+    }
+  } else if(id==='oniSombrio'){
+    // garras oscuras sobre los nudillos, a juego con su Garra del Vacío
+    ctx.fillStyle = isFlash ? '#ffffff' : '#c4b5fd';
+    for(let i=0;i<3;i++){
+      const bx = FIGHTER_W/2-4+i*4;
+      ctx.beginPath();
+      ctx.moveTo(bx, -FIGHTER_H*0.16);
+      ctx.lineTo(bx+2.5, -FIGHTER_H*0.08);
+      ctx.lineTo(bx-0.5, -FIGHTER_H*0.06);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if(id==='oniAmarillo'){
+    // brazalete con marca de rayo, a juego con su Golpe del Trueno
+    ctx.strokeStyle = isFlash ? '#ffffff' : '#fde047';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(FIGHTER_W/2-3,-FIGHTER_H*0.14); ctx.lineTo(FIGHTER_W/2+2,-FIGHTER_H*0.19);
+    ctx.lineTo(FIGHTER_W/2-1,-FIGHTER_H*0.22); ctx.lineTo(FIGHTER_W/2+4,-FIGHTER_H*0.27);
+    ctx.stroke();
+  }
+}
+
+function computeAttackReach(md, elapsed){
+  if(elapsed < md.startup){
+    return -0.25 * (elapsed/md.startup); // carga hacia atrás antes de golpear
+  } else if(elapsed < md.startup+md.active){
+    return (elapsed-md.startup)/md.active; // 0 -> 1 durante el golpe
+  } else {
+    const rp = (elapsed-md.startup-md.active)/md.recovery;
+    return Math.max(0, 1 - rp*1.3); // se retira algo más rápido de lo que avanzó
+  }
+}
+
+function drawMoveEffect(f){
+  const md = MOVE_LIST[f.currentMove];
+  const elapsed = f.moveTotal - f.moveTimer;
+  const inActive = elapsed >= md.startup && elapsed < md.startup+md.active;
+  const p = inActive ? 1 - (elapsed-md.startup)/md.active : 0;
+
+  if(f.currentMove==='light' || f.currentMove==='heavy'){
+    drawLimbAttack(f, computeAttackReach(md, elapsed), f.currentMove);
+    return;
+  }
+
+  // Preparación del especial (antes de la ventana activa): algunos
+  // personajes muestran un aura de carga que anticipa el golpe.
+  if(f.currentMove==='special' && elapsed < md.startup){
+    drawSpecialCharge(f, elapsed/md.startup);
+  }
+
+  // a partir de aquí, el efecto de impacto del especial solo se ve
+  // durante la ventana activa del golpe (además de la propia extremidad,
+  // que para los especiales de arma/garra se resuelve dentro de cada
+  // función de firma, no con drawLimbAttack)
+  if(!inActive) return;
+
+  if(f.def.whirlwindSpecial){
+    drawWhirlwindEffect(f, p);
+  } else if(f.def.kind==='archer'){
+    ctx.fillStyle = `rgba(251,191,36,${0.25+0.5*p})`;
+    ctx.beginPath();
+    ctx.arc(FIGHTER_W/2+3, -FIGHTER_H*0.35, 14*p+6, 0, Math.PI*2);
+    ctx.fill();
+  } else {
+    drawSignatureSpecial(f, p);
+  }
+}
+
+// Aura de carga previa al especial: por ahora, propia de Oni Rojo, que se
+// llena de energía roja justo antes de blandir el garrote.
+function drawSpecialCharge(f, chargeP){
+  if(f.def.id==='oniRojo') drawRedAuraCharge(f, chargeP);
+  else if(f.def.id==='lordUmbra') drawVoidAuraCharge(f, chargeP);
+}
+
+function drawVoidAuraCharge(f, chargeP){
+  const cx = 0, cy = -FIGHTER_H*0.42;
+  const radius = FIGHTER_W*0.9 + chargeP*16;
+  const grad = ctx.createRadialGradient(cx,cy,4, cx,cy,radius);
+  grad.addColorStop(0, `rgba(192,38,211,${0.06+0.28*chargeP})`);
+  grad.addColorStop(0.7, `rgba(107,33,168,${0.08+0.24*chargeP})`);
+  grad.addColorStop(1, 'rgba(107,33,168,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI*2);
+  ctx.fill();
+  // motas de vacío convergiendo hacia la empuñadura
+  const spin = performance.now()/100;
+  for(let i=0;i<6;i++){
+    const ang = -spin + i*(Math.PI*2/6);
+    const dist = (FIGHTER_W*0.7)*(1-chargeP*0.5);
+    ctx.fillStyle = `rgba(232,121,249,${0.3+0.5*chargeP})`;
+    ctx.beginPath();
+    ctx.arc(cx+Math.cos(ang)*dist, cy+Math.sin(ang)*dist*0.7, 1.6+chargeP*1.4, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawRedAuraCharge(f, chargeP){
+  const pulse = 0.8 + 0.2*Math.sin(performance.now()/55);
+  const cx = 0, cy = -FIGHTER_H*0.42;
+  const radius = (FIGHTER_W*1.15 + chargeP*22) * pulse;
+
+  // resplandor exterior que crece con la carga
+  const grad = ctx.createRadialGradient(cx,cy,4, cx,cy,radius);
+  grad.addColorStop(0, `rgba(255,140,120,${0.12+0.45*chargeP})`);
+  grad.addColorStop(0.6, `rgba(220,38,38,${0.14+0.4*chargeP})`);
+  grad.addColorStop(1, 'rgba(220,38,38,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI*2);
+  ctx.fill();
+
+  // chispas de energía orbitando y ascendiendo alrededor del cuerpo
+  const spin = performance.now()/90;
+  const sparks = 8;
+  for(let i=0;i<sparks;i++){
+    const ang = spin + i*(Math.PI*2/sparks);
+    const dist = FIGHTER_W*0.65 + Math.sin(performance.now()/130+i)*5;
+    const sx = cx + Math.cos(ang)*dist;
+    const sy = cy + Math.sin(ang)*dist*0.65 - chargeP*16;
+    ctx.fillStyle = `rgba(255,170,150,${0.45+0.55*chargeP})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2+chargeP*2.2, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // contorno del cuerpo iluminado en rojo, cada vez más intenso
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,60,60,0.9)';
+  ctx.shadowBlur = 6+chargeP*10;
+  ctx.strokeStyle = `rgba(255,110,110,${0.35+0.6*chargeP})`;
+  ctx.lineWidth = 2.5+chargeP*3;
+  roundRect(-FIGHTER_W/2-3, -FIGHTER_H*0.62-3, FIGHTER_W+6, FIGHTER_H*0.62+6, 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Puño o pierna que se extiende de verdad desde el cuerpo: se prepara hacia
+// atrás, golpea al frente y se retira, con una breve estela de velocidad.
+function drawLimbAttack(f, reachRaw, moveKey){
+  if(reachRaw <= -0.97) return;
+  const limbColor = f.def.kind==='oni' ? f.def.accent : (f.def.kind==='archer' ? '#eee6cf' : '#eafff1');
+  const clamped = Math.max(-0.3, Math.min(1, reachRaw));
+
+  if(moveKey==='light'){
+    const range = 46;
+    const extend = Math.max(0, clamped) * range;
+    const pull = Math.min(0, clamped) * 12;
+    const shoulderY = -FIGHTER_H*0.52;
+    const armX0 = FIGHTER_W*0.28;
+    const handX = armX0 + extend + pull;
+
+    if(clamped>0.05 && clamped<0.95){
+      ctx.strokeStyle = 'rgba(180,255,200,0.35)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(armX0+6, shoulderY);
+      ctx.lineTo(handX-extend*0.45, shoulderY);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = limbColor;
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(armX0, shoulderY);
+    ctx.lineTo(handX, shoulderY);
+    ctx.stroke();
+    ctx.fillStyle = limbColor;
+    ctx.beginPath();
+    ctx.arc(handX, shoulderY, 6, 0, Math.PI*2);
+    ctx.fill();
+    if(clamped>0.7){
+      ctx.fillStyle = `rgba(134,239,172,${(clamped-0.7)/0.3*0.6})`;
+      ctx.beginPath();
+      ctx.arc(handX, shoulderY, 10, 0, Math.PI*2);
+      ctx.fill();
+    }
+  } else {
+    const range = 56;
+    const extend = Math.max(0, clamped) * range;
+    const pull = Math.min(0, clamped) * 10;
+    const hipY = -FIGHTER_H*0.2;
+    const hipX = FIGHTER_W*0.06;
+    const kneeX = hipX + (extend+pull)*0.5;
+    const kneeY = hipY - 10;
+    const footX = hipX + extend + pull;
+    const footY = hipY + 6;
+
+    if(clamped>0.05 && clamped<0.95){
+      ctx.strokeStyle = 'rgba(250,204,21,0.35)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(hipX+4, hipY);
+      ctx.lineTo(footX-extend*0.4, footY-2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = limbColor;
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY);
+    ctx.lineTo(kneeX, kneeY);
+    ctx.stroke();
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.moveTo(kneeX, kneeY);
+    ctx.lineTo(footX, footY);
+    ctx.stroke();
+    ctx.fillStyle = limbColor;
+    ctx.beginPath();
+    ctx.ellipse(footX+4, footY, 8, 4.5, -0.2, 0, Math.PI*2);
+    ctx.fill();
+    if(clamped>0.7){
+      ctx.fillStyle = `rgba(250,204,21,${(clamped-0.7)/0.3*0.6})`;
+      ctx.beginPath();
+      ctx.arc(footX, footY, 12, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+}
+
+function drawWhirlwindEffect(f, p){
+  const isEarth = f.def.id==='monjeTerra';
+  const ringRgb = isEarth ? '163,131,90' : '74,222,128';
+  const coreRgb = isEarth ? '212,184,150' : '134,239,172';
+  const spin = performance.now()/40;
+  for(let i=0;i<3;i++){
+    const ang = spin + i*(Math.PI*2/3);
+    ctx.strokeStyle = `rgba(${ringRgb},${0.3+0.5*p})`;
+    ctx.lineWidth = isEarth ? 4 : 3;
+    ctx.beginPath();
+    ctx.arc(0,-FIGHTER_H*0.4, f.def.specialRange*0.6, ang, ang+Math.PI*1.3);
+    ctx.stroke();
+  }
+  ctx.fillStyle = `rgba(${coreRgb},${0.15+0.25*p})`;
+  ctx.beginPath();
+  ctx.arc(0,-FIGHTER_H*0.4, f.def.specialRange*0.25, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// Cada personaje "de firma" tiene su propio efecto especial distintivo.
+function drawSignatureSpecial(f, p){
+  const id = f.def.id;
+  if(id==='oniRojo') drawKanaboSlam(f,p);
+  else if(id==='oniAzul') drawShadowWhip(f,p);
+  else if(id==='oniSombrio') drawVoidClaw(f,p,'168,85,247',false);
+  else if(id==='lordUmbra') drawVoidKatana(f,p);
+  else if(id==='kaida') drawFrostSlash(f,p);
+  else if(id==='oniAmarillo') drawThunderStrike(f,p);
+  else drawGenericSpecial(f,p); // red de seguridad ante futuros personajes
+}
+
+function drawGenericSpecial(f,p){
+  const range = f.def.specialRange;
+  ctx.fillStyle = `rgba(239,68,68,${0.2+0.5*p})`;
+  ctx.beginPath();
+  ctx.moveTo(FIGHTER_W/2, -FIGHTER_H*0.55);
+  ctx.lineTo(FIGHTER_W/2+range, -FIGHTER_H*0.68);
+  ctx.lineTo(FIGHTER_W/2+range, -FIGHTER_H*0.15);
+  ctx.lineTo(FIGHTER_W/2, -FIGHTER_H*0.28);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Oni Rojo: garrote (kanabo) que golpea en un amplio arco, con estela dorada.
+function drawKanaboSlam(f,p){
+  const range = f.def.specialRange;
+  const swing = (1-p) * Math.PI*0.9 - Math.PI*0.15;
+  const originX = FIGHTER_W*0.2, originY = -FIGHTER_H*0.45;
+  for(let i=0;i<4;i++){
+    const a = swing - i*0.12;
+    const alpha = (0.5-i*0.1)*p;
+    if(alpha<=0) continue;
+    ctx.strokeStyle = `rgba(250,204,21,${alpha})`;
+    ctx.lineWidth = 9-i;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(originX+Math.cos(a)*range, originY+Math.sin(a)*range*0.6);
+    ctx.stroke();
+  }
+  const hx = originX+Math.cos(swing)*range, hy = originY+Math.sin(swing)*range*0.6;
+  ctx.fillStyle = `rgba(90,69,48,${0.5+0.4*p})`;
+  ctx.beginPath();
+  ctx.arc(hx,hy,8,0,Math.PI*2);
+  ctx.fill();
+}
+
+// Oni Azul: un látigo de sombra curvo que se extiende con un chasquido.
+function drawShadowWhip(f,p){
+  const range = f.def.specialRange;
+  const tipX = FIGHTER_W/2 + range*p;
+  const originX = FIGHTER_W/2, originY = -FIGHTER_H*0.45;
+  ctx.strokeStyle = `rgba(56,189,248,${0.35+0.4*p})`;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(originX, originY);
+  ctx.quadraticCurveTo(originX+range*0.5*p, originY-18, tipX, originY+10);
+  ctx.stroke();
+  ctx.fillStyle = `rgba(191,219,254,${0.5+0.4*p})`;
+  ctx.beginPath();
+  ctx.arc(tipX, originY+10, 5, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// Oni Sombrío y Lord Umbra: tres zarpazos oscuros con un núcleo de vacío.
+function drawVoidClaw(f,p,colorRgb,intense){
+  const range = f.def.specialRange;
+  const originY = -FIGHTER_H*0.55;
+  for(let i=0;i<3;i++){
+    const off = (i-1)*12;
+    ctx.strokeStyle = `rgba(${colorRgb},${(intense?0.6:0.45)*p})`;
+    ctx.lineWidth = intense?4:3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(FIGHTER_W/2-4, originY+off-14);
+    ctx.quadraticCurveTo(FIGHTER_W/2+range*0.55, originY+off, FIGHTER_W/2+range, originY+off+14);
+    ctx.stroke();
+  }
+  ctx.fillStyle = `rgba(${colorRgb},${0.2*p})`;
+  ctx.beginPath();
+  ctx.arc(FIGHTER_W/2+range*0.5, originY, (intense?20:14)*p, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// Lord Umbra: un único y amplio tajo de katana envuelto en energía del vacío.
+function drawVoidKatana(f,p){
+  const range = f.def.specialRange;
+  const originY = -FIGHTER_H*0.6;
+  const swing = 1-p; // 0 al soltar el tajo -> 1 al final de la ventana activa
+  const x0 = FIGHTER_W*0.15, y0 = originY-22;
+  const x1 = FIGHTER_W*0.15+range*(0.3+0.7*swing), y1 = originY+18;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(232,121,249,0.9)';
+  ctx.shadowBlur = 16;
+  ctx.strokeStyle = `rgba(192,38,211,${0.35+0.45*p})`;
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x0,y0);
+  ctx.lineTo(x1,y1);
+  ctx.stroke();
+  // filo brillante superpuesto
+  ctx.shadowBlur = 5;
+  ctx.strokeStyle = `rgba(240,171,252,${0.7+0.3*p})`;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(x0,y0);
+  ctx.lineTo(x1,y1);
+  ctx.stroke();
+  ctx.restore();
+
+  // jirones de vacío desprendiéndose del filo
+  for(let i=0;i<3;i++){
+    const t = (i+1)/4;
+    const sx = x0+(x1-x0)*t, sy = y0+(y1-y0)*t;
+    ctx.fillStyle = `rgba(168,85,247,${0.35*p})`;
+    ctx.beginPath();
+    ctx.ellipse(sx,sy,5*(1-t*0.4),2.4,0.6,0,Math.PI*2);
+    ctx.fill();
+  }
+  // resplandor del vacío tras el corte
+  ctx.fillStyle = `rgba(192,38,211,${0.16*p})`;
+  ctx.beginPath();
+  ctx.arc(x1,y1,18*p,0,Math.PI*2);
+  ctx.fill();
+}
+
+// Kaida: un tajo helado veloz con pequeñas esquirlas de hielo.
+function drawFrostSlash(f,p){
+  const range = f.def.specialRange;
+  const originY = -FIGHTER_H*0.5;
+  const endX = FIGHTER_W/2+range;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(147,197,253,0.95)';
+  ctx.shadowBlur = 16;
+  ctx.strokeStyle = `rgba(191,219,254,${0.6+0.4*p})`;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(FIGHTER_W/2, originY-18);
+  ctx.lineTo(endX, originY+12);
+  ctx.stroke();
+
+  // núcleo blanco brillante superpuesto, para que el filo se lea nítido
+  ctx.shadowBlur = 6;
+  ctx.strokeStyle = `rgba(255,255,255,${0.75+0.25*p})`;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(FIGHTER_W/2, originY-18);
+  ctx.lineTo(endX, originY+12);
+  ctx.stroke();
+  ctx.restore();
+
+  // esquirlas de hielo, más grandes cerca del centro del tajo
+  for(let i=0;i<5;i++){
+    const t = i/4;
+    const sx = FIGHTER_W/2 + range*t;
+    const sy = originY-18 + 30*t;
+    const s = 4.5 + (1-Math.abs(t-0.5)*2)*3.5;
+    ctx.fillStyle = `rgba(224,242,254,${0.85*p})`;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy-s);
+    ctx.lineTo(sx+s*0.6, sy);
+    ctx.lineTo(sx, sy+s);
+    ctx.lineTo(sx-s*0.6, sy);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // niebla helada residual, para dar cuerpo al tajo
+  ctx.fillStyle = `rgba(191,219,254,${0.14*p})`;
+  ctx.beginPath();
+  ctx.ellipse(FIGHTER_W/2+range*0.5, originY, range*0.6, 20, 0.15, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// Oni Amarillo: un rayo en zigzag casi instantáneo, con destello brillante.
+function drawThunderStrike(f,p){
+  const range = f.def.specialRange;
+  const originY = -FIGHTER_H*0.55;
+  const segments = 5;
+  ctx.save();
+  ctx.shadowColor = 'rgba(253,224,71,0.95)';
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = `rgba(253,224,71,${0.5+0.5*p})`;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(FIGHTER_W/2-4, originY-10);
+  for(let i=1;i<=segments;i++){
+    const t = i/segments;
+    const zig = (i%2===0? 10 : -10) * p;
+    ctx.lineTo(FIGHTER_W/2-4 + range*t, originY-10 + zig);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 6;
+  ctx.strokeStyle = `rgba(255,255,255,${0.7+0.3*p})`;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = `rgba(253,224,71,${0.25*p})`;
+  ctx.beginPath();
+  ctx.arc(FIGHTER_W/2+range*0.5, originY-10, 22*p, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// Aclara (percent>0) u oscurece (percent<0) un color hexadecimal, para dar
+// sombreado y volumen a los personajes sin necesitar colores precalculados.
+function shadeColor(hex, percent){
+  const num = parseInt(hex.slice(1),16);
+  let r = (num>>16) + Math.round(2.55*percent);
+  let g = ((num>>8)&0xff) + Math.round(2.55*percent);
+  let b = (num&0xff) + Math.round(2.55*percent);
+  r = Math.max(0,Math.min(255,r));
+  g = Math.max(0,Math.min(255,g));
+  b = Math.max(0,Math.min(255,b));
+  return `rgb(${r},${g},${b})`;
+}
+
+function bodyGradient(x0,y0,x1,y1,hexColor){
+  const g = ctx.createLinearGradient(x0,y0,x1,y1);
+  g.addColorStop(0, shadeColor(hexColor, 16));
+  g.addColorStop(1, shadeColor(hexColor, -20));
+  return g;
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+// ---------------- Flujo de pantallas ----------------
+$('btnToSelect').addEventListener('click', ()=>{
+  $('screenTitle').classList.add('hidden');
+  $('screenMode').classList.remove('hidden');
+});
+
+$('btnMode1P').addEventListener('click', ()=>{
+  gameMode = 'versus';
+  isTwoPlayer = false;
+  roundsToWinCurrent = ROUNDS_TO_WIN;
+  selectStep = 1;
+  selectedIdP1 = null; selectedIdP2 = null;
+  $('screenMode').classList.add('hidden');
+  buildFighterGrid();
+  $('screenSelect').classList.remove('hidden');
+});
+
+$('btnMode2P').addEventListener('click', ()=>{
+  gameMode = 'versus';
+  isTwoPlayer = true;
+  roundsToWinCurrent = ROUNDS_TO_WIN;
+  selectStep = 1;
+  selectedIdP1 = null; selectedIdP2 = null;
+  $('screenMode').classList.add('hidden');
+  buildFighterGrid();
+  $('screenSelect').classList.remove('hidden');
+});
+
+$('btnModeStory').addEventListener('click', ()=>{
+  gameMode = 'story';
+  isTwoPlayer = false;
+  roundsToWinCurrent = 1;
+  selectStep = 1;
+  selectedIdP1 = null; selectedIdP2 = null;
+  $('screenMode').classList.add('hidden');
+  buildFighterGrid();
+  $('screenSelect').classList.remove('hidden');
+});
+
+$('btnModeAdventure').addEventListener('click', async ()=>{
+  gameMode = 'adventure';
+  isTwoPlayer = false;
+  roundsToWinCurrent = 1;
+  try{ await loadAdventure(); }catch(e){ /* red de seguridad adicional: continuar igualmente */ }
+  $('screenMode').classList.add('hidden');
+  buildAdventureHub();
+  $('screenAdventureHub').classList.remove('hidden');
+});
+
+$('adventureGrid').addEventListener('click', (e)=>{
+  const actionBtn = e.target.closest('[data-action]');
+  if(actionBtn){
+    const id = actionBtn.dataset.id;
+    const action = actionBtn.dataset.action;
+    if(action==='buy'){
+      const price = ADVENTURE_PRICES[id];
+      if(!adventureOwned[id] && adventureCoins>=price){
+        adventureCoins -= price;
+        adventureOwned[id] = true;
+        saveAdventure().catch(()=>{});
+        buildAdventureHub();
+      }
+    } else if(action==='upgrade'){
+      const level = adventureLevels[id] || 0;
+      const cost = adventureUpgradeCost(level);
+      if(level<ADVENTURE_MAX_LEVEL && adventureCoins>=cost){
+        adventureCoins -= cost;
+        adventureLevels[id] = level+1;
+        saveAdventure().catch(()=>{});
+        buildAdventureHub();
+      }
+    }
+    return; // no propagar hacia la selección de la tarjeta
+  }
+  const card = e.target.closest('.fighter-card');
+  if(card && adventureOwned[card.dataset.id]){
+    adventureFighterId = card.dataset.id;
+    saveAdventure().catch(()=>{});
+    buildAdventureHub();
+  } else if(card){
+    const h = $('adventureHint'); if(h) h.textContent = '🔒 ' + FIGHTERS[card.dataset.id].name + ' está bloqueado: cómpralo con monedas.';
+  }
+});
+
+$('btnAdventureFight').addEventListener('click', ()=>{
+  if(!adventureFighterId || !adventureOwned[adventureFighterId]) return;
+  selectedIdP1 = adventureFighterId;
+  startAdventureFight();
+});
+
+$('btnAdventureContinue').addEventListener('click', ()=>{
+  $('screenAdventureResult').classList.add('hidden');
+  buildAdventureHub();
+  $('screenAdventureHub').classList.remove('hidden');
+});
+
+$('btnAdventureToTitle').addEventListener('click', ()=>{
+  $('screenAdventureHub').classList.add('hidden');
+  $('touchpad').classList.add('hidden');
+  $('touchactions').classList.add('hidden');
+  gameMode = 'versus';
+  gameState = 'title';
+  $('screenTitle').classList.remove('hidden');
+});
+
+// Reiniciar: confirmación en DOS PASOS dentro del juego (en la página web los
+// diálogos del navegador como confirm() están bloqueados y el botón no hacía nada).
+let _resetArmedUntil = 0;
+$('btnAdventureReset').addEventListener('click', async ()=>{
+  const btn = $('btnAdventureReset');
+  if(Date.now() > _resetArmedUntil){
+    _resetArmedUntil = Date.now() + 4000;
+    btn.textContent = '¿Seguro? Pulsa otra vez';
+    setTimeout(()=>{ if(Date.now() > _resetArmedUntil) btn.textContent = 'Reiniciar progreso'; }, 4100);
+    return;
+  }
+  _resetArmedUntil = 0; btn.textContent = 'Reiniciar progreso';
+  try{ await resetAdventureProgress(); }
+  catch(e){ /* red de seguridad: al menos refrescamos la pantalla con lo que haya en memoria */ buildAdventureHub(); }
+});
+
+$('btnConfirmFighter').addEventListener('click', ()=>{
+  const currentSelection = selectStep===1 ? selectedIdP1 : selectedIdP2;
+  if(!currentSelection) return;
+
+  if(isTwoPlayer && selectStep===1){
+    selectStep = 2;
+    buildFighterGrid();
+    return;
+  }
+
+  $('screenSelect').classList.add('hidden');
+
+  if(gameMode==='story'){
+    startStoryMode();
+    return;
+  }
+
+  buildStageGrid();
+  $('screenStage').classList.remove('hidden');
+});
+
+$('btnConfirmStage').addEventListener('click', ()=>{
+  $('screenStage').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  const showTouch = isTouchDevice && !isTwoPlayer;
+  $('touchpad').classList.toggle('hidden', !showTouch);
+  $('touchactions').classList.toggle('hidden', !showTouch);
+  roundsWonP1 = 0; roundsWonP2 = 0;
+  resetRound();
+  gameState = 'fighting';
+  ensureGameLoopStarted();
+});
+
+$('btnStoryFight').addEventListener('click', ()=>{
+  $('screenStoryIntro').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  const showTouch = isTouchDevice;
+  $('touchpad').classList.toggle('hidden', !showTouch);
+  $('touchactions').classList.toggle('hidden', !showTouch);
+  roundsWonP1 = 0; roundsWonP2 = 0;
+  resetRound();
+  gameState = 'fighting';
+  ensureGameLoopStarted();
+});
+
+$('btnStoryRetry').addEventListener('click', ()=>{
+  $('screenStoryDefeat').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  const showTouch = isTouchDevice;
+  $('touchpad').classList.toggle('hidden', !showTouch);
+  $('touchactions').classList.toggle('hidden', !showTouch);
+  roundsWonP1 = 0; roundsWonP2 = 0;
+  resetRound();
+  gameState = 'fighting';
+});
+
+function returnToTitleFromStory(){
+  $('screenStoryDefeat').classList.add('hidden');
+  $('screenStoryEnding').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  $('touchpad').classList.add('hidden');
+  $('touchactions').classList.add('hidden');
+  gameMode = 'versus';
+  gameState = 'title';
+  $('screenTitle').classList.remove('hidden');
+}
+$('btnStoryToTitle1').addEventListener('click', returnToTitleFromStory);
+$('btnStoryToTitle2').addEventListener('click', returnToTitleFromStory);
+
+$('btnRematch').addEventListener('click', ()=>{
+  $('screenMatchOver').classList.add('hidden');
+  roundsWonP1 = 0; roundsWonP2 = 0;
+  resetRound();
+  gameState = 'fighting';
+});
+
+$('btnChangeFighter').addEventListener('click', ()=>{
+  $('screenMatchOver').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  selectStep = 1;
+  buildFighterGrid();
+  $('screenSelect').classList.remove('hidden');
+});
+
+// ---------------- Entrada ----------------
+window.addEventListener('keydown', e=>{
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if(k==='arrowleft'||k==='arrowright'||k==='arrowup'||k==='arrowdown'||k===' '){
+    e.preventDefault(); // evita el scroll de la página con flechas/espacio
+  }
+  if(gameState!=='fighting') return; // evita actuar sobre luchadores aún no creados
+
+  // Jugador 1: A/D mover, W o Espacio saltar, S bloquear, 1/2/3 atacar
+  if((k===' '||k==='w') && !e.repeat) tryJump(p1);
+  if(k==='1' && !e.repeat) startMove(p1,'light');
+  if(k==='2' && !e.repeat) startMove(p1,'heavy');
+  if(k==='3' && !e.repeat) startMove(p1,'special');
+
+  // Jugador 2 (solo en modo 2 jugadores): flechas mover/saltar/bloquear, J/K/L atacar
+  if(isTwoPlayer){
+    if(k==='arrowup' && !e.repeat) tryJump(p2);
+    if(k==='j' && !e.repeat) startMove(p2,'light');
+    if(k==='k' && !e.repeat) startMove(p2,'heavy');
+    if(k==='l' && !e.repeat) startMove(p2,'special');
+  }
+});
+window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()] = false; });
+
+const isTouchDevice = 'ontouchstart' in window;
+function bindHold(el, onDown, onUp){
+  el.addEventListener('touchstart', ev=>{ ev.preventDefault(); onDown(); });
+  el.addEventListener('touchend', ev=>{ ev.preventDefault(); onUp && onUp(); });
+  el.addEventListener('mousedown', onDown);
+  window.addEventListener('mouseup', ()=>{ onUp && onUp(); });
+}
+document.querySelectorAll('#touchpad button').forEach(btn=>{
+  const dir = btn.dataset.dir;
+  bindHold(btn, ()=>{ keys[dir==='left'?'a':'d']=true; }, ()=>{ keys[dir==='left'?'a':'d']=false; });
+});
+bindHold($('btnJumpTouch'), ()=>{ tryJump(p1); }, null);
+bindHold($('btnLightTouch'), ()=>{ startMove(p1,'light'); }, null);
+bindHold($('btnHeavyTouch'), ()=>{ startMove(p1,'heavy'); }, null);
+bindHold($('btnSpecialTouch'), ()=>{ startMove(p1,'special'); }, null);
+bindHold($('btnBlockTouch'), ()=>{ keys['s']=true; }, ()=>{ keys['s']=false; });
+
+// ---------------- Bucle principal ----------------
+function loop(){
+  if(gameState==='fighting'){
+    updateFighting();
+    updateCooldownBars();
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// El bucle debe arrancar una única vez por sesión: si cada inicio de partida
+// llamara a requestAnimationFrame(loop) de nuevo, se acumularían varias
+// cadenas de bucle corriendo en paralelo, duplicando (o más) la velocidad de
+// toda la física, temporizadores y cooldowns con cada partida sucesiva.
+let gameLoopStarted = false;
+function ensureGameLoopStarted(){
+  if(gameLoopStarted) return;
+  gameLoopStarted = true;
+  requestAnimationFrame(loop);
+}
+
+})();
+</script>
+</body>
+</html>

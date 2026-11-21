@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Ninja Esmeralda: El Despertar</title>
+<style>
+  :root{
+    --bg:#0a1410;
+    --panel:#0f2118;
+    --panel-light:#16301f;
+    --border:#2c5a3a;
+    --accent:#4ade80;
+    --accent-dark:#1e7a44;
+    --text:#e6f4ea;
+    --text-dim:#8fb89e;
+    --danger:#ef4444;
+    --gold:#facc15;
+    --blue:#38bdf8;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;padding:0;height:100%;
+    background:radial-gradient(circle at 50% 0%, #10241a 0%, #060b08 70%);
+    font-family: 'Trebuchet MS', 'Segoe UI', sans-serif;
+    color:var(--text);
+    overflow:hidden;
+    user-select:none;
+  }
+  #game{
+    position:relative;
+    width:100vw;height:100vh;
+    display:flex;align-items:center;justify-content:center;
+  }
+  #stage{
+    position:relative;
+    width:min(96vw, 900px);
+    aspect-ratio: 900/620;
+    background:var(--bg);
+    border:3px solid var(--border);
+    border-radius:14px;
+    box-shadow:0 0 0 6px #05100a, 0 20px 60px rgba(0,0,0,.6), inset 0 0 80px rgba(74,222,128,.05);
+    overflow:hidden;
+  }
+  canvas{
+    display:block;
+    width:100%;height:100%;
+    image-rendering:pixelated;
+  }
+  .overlay{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(6,12,9,.92);
+    text-align:center;
+    padding:24px;
+    gap:14px;
+  }
+  .hidden{display:none !important;}
+  h1.title{
+    font-size:clamp(24px,4.5vw,42px);
+    color:var(--accent);
+    text-shadow:0 0 18px rgba(74,222,128,.5);
+    margin:0;
+    letter-spacing:1px;
+  }
+  .subtitle{color:var(--text-dim); font-size:14px; max-width:520px; line-height:1.5; margin:0;}
+  button.btn{
+    background:linear-gradient(180deg,var(--accent),var(--accent-dark));
+    color:#04160c;
+    border:none;
+    padding:12px 28px;
+    font-size:16px;
+    font-weight:700;
+    border-radius:8px;
+    cursor:pointer;
+    box-shadow:0 4px 0 #0d4a27, 0 6px 12px rgba(0,0,0,.4);
+    transition:transform .05s;
+    letter-spacing:.5px;
+  }
+  button.btn:hover{filter:brightness(1.08);}
+  button.btn:active{transform:translateY(3px); box-shadow:0 1px 0 #0d4a27;}
+  button.btn.secondary{
+    background:linear-gradient(180deg,#2c5a3a,#1a3826);
+    color:var(--text);
+    box-shadow:0 4px 0 #0a1c11, 0 6px 12px rgba(0,0,0,.4);
+  }
+  .btnrow{display:flex; gap:12px; flex-wrap:wrap; justify-content:center;}
+  input.nameinput{
+    background:var(--panel-light);
+    border:2px solid var(--border);
+    color:var(--text);
+    padding:10px 14px;
+    border-radius:8px;
+    font-size:15px;
+    text-align:center;
+    width:220px;
+  }
+  #hud{
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:10px 12px;
+    pointer-events:none;
+    z-index:5;
+  }
+  .hudbox{
+    background:rgba(10,20,15,.85);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:6px 10px;
+    font-size:12px;
+    min-width:150px;
+  }
+  .barbg{width:100%;height:8px;background:#1a2b20;border-radius:4px;overflow:hidden;margin-top:3px;}
+  .barfill{height:100%; background:linear-gradient(90deg,#f87171,#ef4444); width:100%; transition:width .3s;}
+  .barfill.energy{background:linear-gradient(90deg,#38bdf8,#0284c7);}
+  .barfill.xp{background:linear-gradient(90deg,#facc15,#ca8a04);}
+  #dialogBox{
+    position:absolute; left:0; right:0; bottom:0;
+    background:linear-gradient(180deg, rgba(10,20,15,.75), rgba(6,12,9,.97));
+    border-top:2px solid var(--border);
+    padding:14px 18px 16px;
+    z-index:6;
+    display:none;
+  }
+  #dialogName{color:var(--accent); font-weight:700; font-size:13px; margin-bottom:4px; letter-spacing:.5px;}
+  #dialogText{font-size:14px; line-height:1.5; min-height:38px;}
+  #dialogHint{text-align:right; font-size:11px; color:var(--text-dim); margin-top:6px;}
+  #battleUI{
+    position:absolute; left:0; right:0; bottom:0;
+    z-index:6;
+    display:none;
+    padding:10px 14px 14px;
+    background:linear-gradient(180deg, rgba(10,20,15,0), rgba(6,12,9,.97) 30%);
+  }
+  #battleLog{
+    font-size:13px; color:var(--text-dim); min-height:20px; margin-bottom:8px; text-align:center;
+  }
+  .actionsgrid{
+    display:grid; grid-template-columns:repeat(4,1fr); gap:8px;
+  }
+  .actionbtn{
+    background:var(--panel-light);
+    border:1px solid var(--border);
+    color:var(--text);
+    padding:10px 4px;
+    border-radius:8px;
+    font-size:12px;
+    cursor:pointer;
+    text-align:center;
+    line-height:1.3;
+  }
+  .actionbtn:hover{background:#1c3d27; border-color:var(--accent);}
+  .actionbtn:disabled{opacity:.35; cursor:not-allowed;}
+  #touchpad{
+    position:absolute; bottom:14px; left:14px;
+    display:grid; grid-template-columns:repeat(3,38px); grid-template-rows:repeat(3,38px);
+    gap:4px; z-index:5; opacity:.85;
+  }
+  #touchpad button{
+    background:rgba(20,40,28,.7); border:1px solid var(--border); color:var(--accent);
+    border-radius:6px; font-size:16px;
+  }
+  .fade{
+    position:absolute; inset:0; background:#000; opacity:0; pointer-events:none; z-index:20;
+    transition:opacity .4s;
+  }
+  .small-note{font-size:11px;color:var(--text-dim);}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="stage">
+    <canvas id="canvas" width="900" height="620"></canvas>
+
+    <div id="hud">
+      <div class="hudbox">
+        <div id="hudName">Ren</div>
+        <div>PV <span id="hpText">30/30</span></div>
+        <div class="barbg"><div id="hpBar" class="barfill"></div></div>
+        <div>Energía <span id="enText">10/10</span></div>
+        <div class="barbg"><div id="enBar" class="barfill energy"></div></div>
+      </div>
+      <div class="hudbox" style="text-align:right;">
+        <div>Nivel <span id="lvlText">1</span></div>
+        <div class="barbg"><div id="xpBar" class="barfill xp"></div></div>
+        <div class="small-note" id="zoneText">Linde del Bosque</div>
+      </div>
+    </div>
+
+    <div id="dialogBox">
+      <div id="dialogName">???</div>
+      <div id="dialogText">...</div>
+      <div id="dialogHint">Toca continuar / Enter</div>
+    </div>
+
+    <div id="battleUI">
+      <div id="battleLog">Un enemigo aparece...</div>
+      <div class="actionsgrid" id="actionsGrid"></div>
+    </div>
+
+    <div id="touchpad" class="hidden">
+      <div></div><button data-dir="up">▲</button><div></div>
+      <button data-dir="left">◀</button><div></div><button data-dir="right">▶</button>
+      <div></div><button data-dir="down">▼</button><div></div>
+    </div>
+
+    <div class="fade" id="fade"></div>
+
+    <!-- PANTALLAS -->
+    <div class="overlay" id="screenTitle">
+      <h1 class="title">🥷 NINJA ESMERALDA<br><span style="font-size:.55em;color:var(--text-dim);">El Despertar</span></h1>
+      <p class="subtitle">En el Reino de Nexoria, cinco elementos mantenían el equilibrio. Cuando la Sombra del Vacío devora el bosque sagrado, solo un joven ninja con el poder del Foco Esmeralda puede detenerla.</p>
+      <input class="nameinput" id="nameInput" maxlength="12" placeholder="Nombre de tu ninja" value="Ren">
+      <div class="btnrow">
+        <button class="btn" id="btnStart">Comenzar la aventura</button>
+      </div>
+      <p class="small-note">Movimiento: flechas / WASD · Interactuar: Espacio o Enter</p>
+    </div>
+
+    <div class="overlay hidden" id="screenGameOver">
+      <h1 class="title" style="color:var(--danger);">Has caído...</h1>
+      <p class="subtitle">La Sombra te ha derrotado esta vez. Pero un verdadero ninja siempre se levanta.</p>
+      <div class="btnrow">
+        <button class="btn" id="btnRetry">Reintentar desde el último santuario</button>
+      </div>
+    </div>
+
+    <div class="overlay hidden" id="screenWin">
+      <h1 class="title">¡Nexoria está a salvo!</h1>
+      <p class="subtitle" id="winText"></p>
+      <div class="btnrow">
+        <button class="btn" id="btnPlayAgain">Jugar de nuevo</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   NINJA ESMERALDA — RPG original de aventura por zonas
+   Motor propio en canvas 2D. Sin assets externos.
+   ============================================================ */
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const TILE = 40;
+const COLS = 22, ROWS = 15; // ~880x600 view but canvas 900x620, small margin
+
+// ---------- Utilidades ----------
+const $ = id => document.getElementById(id);
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function rand(a,b){return Math.floor(Math.random()*(b-a+1))+a;}
+function chance(p){return Math.random()<p;}
+
+// ---------- Estado del jugador ----------
+const player = {
+  name:"Ren",
+  x:2, y:1, dir:"down",
+  level:1, xp:0, xpNext:20,
+  hpMax:30, hp:30,
+  enMax:10, en:10,
+  atk:6, def:2,
+  gold:0,
+  skills:["Corte Veloz","Foco Esmeralda"],
+  inventory:{ "Hierba Curativa":2 },
+  zoneId:"forest",
+  checkpoint:{zoneId:"forest", x:2, y:1}
+};
+
+function xpToNext(level){ return 20 + (level-1)*15; }
+
+function gainXP(amount){
+  player.xp += amount;
+  let leveled=false;
+  while(player.xp >= player.xpNext){
+    player.xp -= player.xpNext;
+    player.level++;
+    player.xpNext = xpToNext(player.level);
+    player.hpMax += 6;
+    player.enMax += 2;
+    player.atk += 2;
+    player.def += 1;
+    player.hp = player.hpMax;
+    player.en = player.enMax;
+    leveled = true;
+  }
+  return leveled;
+}
+
+// ---------- Definición de zonas (mapas tipo grid) ----------
+// Tiles: 0 suelo, 1 muro/árbol, 2 agua, 3 arena especial, 4 puerta/salida
+// entities: npc, enemyZone (trigger area for random encounters), portal, item, boss
+
+function makeGrid(rows, fill){
+  return Array.from({length:rows.length}, (_,r)=> rows[r].split('').map(c=>c));
+}
+
+const ZONES = {};
+
+// Leyenda de caracteres: # muro, . suelo, T obstáculo, E zona de encuentro,
+// P/Q/R NPCs, I objeto, K jefe, X/Y salidas (por posición, ver exits)
+
+ZONES.forest = {
+  name:"Linde del Bosque",
+  bg: "#0d2417",
+  pathColor:"#173a24",
+  wallColor:"#0a1c12",
+  accentColor:"#2f6b3f",
+  map:[
+"######################",
+"#....................#",
+"#..TT......TT...T....#",
+"#......P.............#",
+"#....................#",
+"#..T........T....T...#",
+"#..T..T..EEEE.T....T.#",
+"#..........EE........#",
+"#..T....T.......T....#",
+"#.....T.......T...T..#",
+"#..T........Q.....T..#",
+"#..T..T...T......T...#",
+"#..T........T..T.....#",
+"#....................X",
+"######################",
+  ],
+  npcs:{
+    P:{name:"Anciana Hoja", lines:[
+      "Hace tiempo que la Sombra devora nuestro bosque, joven ninja.",
+      "Tu Foco Esmeralda es débil aún... pero crecerá con cada victoria.",
+      "Más al este encontrarás la Cueva del Eco. Ten cuidado."
+    ]},
+    Q:{name:"Guardabosques Tomo", lines:[
+      "Las criaturas de sombra rondan entre los árboles marcados con niebla morada.",
+      "Acércate y tendrás que combatir.",
+      "¡Buena suerte, Ren!"
+    ]}
+  },
+  items:{},
+  encounterRate:0.18,
+  enemyPool:['sombraMenor','lobezno'],
+  exits:{ "21,13": {toZone:'cave', x:1, y:2} }
+};
+
+ZONES.cave = {
+  name:"Cueva del Eco",
+  bg:"#141018",
+  pathColor:"#241c2c",
+  wallColor:"#0c0810",
+  accentColor:"#4c3a63",
+  map:[
+"######################",
+"#....................#",
+"X...........T........#",
+"#....EE.......R......#",
+"#....EE..............#",
+"#......T.....EE......#",
+"#..T.........EE......#",
+"#....................#",
+"#T.............T.....#",
+"#....EE..............#",
+"#....EE........T...T.#",
+"#....................#",
+"#.T.........I........#",
+"#....................Y",
+"######################",
+  ],
+  npcs:{
+    R:{name:"Espíritu del Eco", lines:[
+      "Susurro... siento el poder de la Sombra crecer en el Templo.",
+      "Aprende de tus batallas, ninja. La fuerza sola no basta.",
+      "El Templo Umbrío te espera al sur."
+    ]}
+  },
+  items:{ I:{name:"Hierba Curativa", give:()=>{ player.inventory["Hierba Curativa"]=(player.inventory["Hierba Curativa"]||0)+1; } } },
+  encounterRate:0.20,
+  enemyPool:['sombraMenor','murcielagoSombra'],
+  exits:{
+    "0,2": {toZone:'forest', x:20, y:13},
+    "21,13": {toZone:'temple', x:3, y:2}
+  }
+};
+
+ZONES.temple = {
+  name:"Templo Umbrío",
+  bg:"#1a0e12",
+  pathColor:"#2c1620",
+  wallColor:"#100810",
+  accentColor:"#7a2b3a",
+  map:[
+"######################",
+"#....................#",
+"#..X.................#",
+"#..T....T....T....T..#",
+"#.........K..........#",
+"#..T....T....T....T..#",
+"#....................#",
+"#.................T..#",
+"#..........T.........#",
+"#..T..............T..#",
+"#....................#",
+"#..T....T....T....T..#",
+"#....................#",
+"#....................#",
+"######################",
+  ],
+  npcs:{},
+  items:{},
+  boss:{ id:"lordUmbra", x:10, y:4 },
+  encounterRate:0,
+  enemyPool:[],
+  exits:{ "2,2": {toZone:'cave', x:20, y:2} }
+};
+
+// ---------- Definición de enemigos ----------
+const ENEMY_DB = {
+  sombraMenor:{ name:"Sombra Menor", hp:14, atk:5, def:1, xp:8, gold:3, color:"#3a2a4a" },
+  lobezno:{ name:"Lobezno Salvaje", hp:18, atk:6, def:2, xp:10, gold:4, color:"#5a4530" },
+  murcielagoSombra:{ name:"Murciélago Sombra", hp:12, atk:7, def:0, xp:9, gold:3, color:"#2a2440" },
+  lordUmbra:{ name:"Lord Umbra", hp:90, atk:11, def:4, xp:0, gold:0, color:"#8a1f3a", isBoss:true }
+};
+
+// ---------- Habilidades ----------
+const SKILL_DB = {
+  "Corte Veloz":{ cost:0, power:1.0, desc:"Ataque básico rápido." },
+  "Foco Esmeralda":{ cost:4, power:2.1, desc:"Concentra energía en un golpe poderoso." },
+  "Torbellino":{ cost:6, power:1.5, desc:"Golpea con fuerza y reduce el ataque enemigo.", debuff:true }
+};
+
+// ---------- Motor de juego: estados ----------
+let currentZone = ZONES[player.zoneId];
+let gameState = "explore"; // explore | dialog | battle | frozen
+let dialogQueue = [];
+let dialogSpeaker = "";
+let battle = null;
+let keys = {};
+let lastMoveTime = 0;
+const MOVE_DELAY = 130;
+
+function tileAt(gx,gy,zone){
+  const z = zone || currentZone;
+  if(gy<0||gy>=z.map.length) return '#';
+  const row = z.map[gy];
+  if(gx<0||gx>=row.length) return '#';
+  return row[gx];
+}
+
+const BLOCKING = new Set(['#','T','P','Q','R','K','I']);
+function isWalkable(gx,gy){
+  const t = tileAt(gx,gy);
+  return !BLOCKING.has(t);
+}
+
+// ---------- Render ----------
+function drawZone(){
+  const z = currentZone;
+  ctx.fillStyle = z.bg;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  const offsetX = (canvas.width - COLS*TILE)/2;
+  const offsetY = 20;
+
+  for(let gy=0; gy<z.map.length; gy++){
+    const row = z.map[gy];
+    for(let gx=0; gx<row.length; gx++){
+      const t = row[gx];
+      const px = offsetX + gx*TILE;
+      const py = offsetY + gy*TILE;
+      // suelo base
+      ctx.fillStyle = z.pathColor;
+      ctx.fillRect(px,py,TILE,TILE);
+      // patrón sutil de bloques
+      ctx.strokeStyle = "rgba(255,255,255,0.03)";
+      ctx.strokeRect(px,py,TILE,TILE);
+
+      if(t==='T'){
+        ctx.fillStyle = z.wallColor;
+        ctx.fillRect(px+3,py+3,TILE-6,TILE-6);
+        ctx.fillStyle = z.accentColor;
+        ctx.beginPath();
+        ctx.arc(px+TILE/2, py+TILE/2-4, TILE/2-8, 0, Math.PI*2);
+        ctx.fill();
+      } else if(t==='#'){
+        ctx.fillStyle = z.wallColor;
+        ctx.fillRect(px,py,TILE,TILE);
+      } else if(t==='E'){
+        ctx.fillStyle = "rgba(140,40,180,0.18)";
+        ctx.fillRect(px,py,TILE,TILE);
+      } else if(t==='X' || t==='Y'){
+        ctx.fillStyle = z.accentColor;
+        ctx.fillRect(px+6,py+6,TILE-12,TILE-12);
+        ctx.fillStyle="#fff";
+        ctx.font="10px sans-serif";
+        ctx.textAlign="center";
+        ctx.fillText("→", px+TILE/2, py+TILE/2+4);
+      } else if(t==='P'||t==='Q'||t==='R'){
+        drawCharacter(px+TILE/2, py+TILE/2, "#f4c542", false);
+      } else if(t==='I'){
+        ctx.fillStyle="#facc15";
+        ctx.beginPath();
+        ctx.moveTo(px+TILE/2, py+8);
+        ctx.lineTo(px+TILE-8, py+TILE/2);
+        ctx.lineTo(px+TILE/2, py+TILE-8);
+        ctx.lineTo(px+8, py+TILE/2);
+        ctx.closePath();
+        ctx.fill();
+      } else if(t==='K' && !z.bossDefeated){
+        drawCharacter(px+TILE/2, py+TILE/2, "#2e1a3a", false, true);
+      }
+    }
+  }
+
+  // jugador
+  const px = offsetX + player.x*TILE + TILE/2;
+  const py = offsetY + player.y*TILE + TILE/2;
+  drawCharacter(px,py,"#3fd67c", true);
+
+  ctx.textAlign="left";
+}
+
+function shadeColor(hex, percent){
+  const num = parseInt(hex.slice(1),16);
+  let r = (num>>16) + Math.round(2.55*percent);
+  let g = ((num>>8)&0xff) + Math.round(2.55*percent);
+  let b = (num&0xff) + Math.round(2.55*percent);
+  r = Math.max(0,Math.min(255,r));
+  g = Math.max(0,Math.min(255,g));
+  b = Math.max(0,Math.min(255,b));
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawCharacter(cx,cy,color,isPlayer,isBoss){
+  const s = isBoss? TILE*0.85 : TILE*0.62;
+  const bob = isPlayer ? Math.sin(performance.now()/450)*s*0.03 : 0;
+  cy += bob;
+
+  // sombra
+  ctx.fillStyle="rgba(0,0,0,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(cx, cy+s*0.42, s*0.38, s*0.14, 0,0,Math.PI*2);
+  ctx.fill();
+
+  // cuerpo con degradado, para dar volumen
+  const grad = ctx.createLinearGradient(cx-s*0.32, cy-s*0.5, cx+s*0.32, cy+s*0.25);
+  grad.addColorStop(0, shadeColor(color, 14));
+  grad.addColorStop(1, shadeColor(color, -18));
+  ctx.fillStyle = grad;
+  roundRect(cx-s*0.32, cy-s*0.5, s*0.64, s*0.75, 6);
+  ctx.fill();
+
+  // pies asomando
+  ctx.fillStyle = shadeColor(color,-30);
+  ctx.fillRect(cx-s*0.28, cy+s*0.2, s*0.2, s*0.1);
+  ctx.fillRect(cx+s*0.08, cy+s*0.2, s*0.2, s*0.1);
+
+  if(isBoss){
+    // Lord Umbra: samurái sombrío, con cuernos de kabuto y máscara oscura
+    ctx.fillStyle = "#150a1a";
+    ctx.beginPath();
+    ctx.arc(cx, cy-s*0.55, s*0.28, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = "#c026d3";
+    ctx.lineWidth = Math.max(1.5, s*0.05);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx-s*0.14, cy-s*0.75);
+    ctx.quadraticCurveTo(cx-s*0.32, cy-s*0.95, cx-s*0.2, cy-s*1.05);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx+s*0.14, cy-s*0.75);
+    ctx.quadraticCurveTo(cx+s*0.32, cy-s*0.95, cx+s*0.2, cy-s*1.05);
+    ctx.stroke();
+    const pulse = 0.6+0.4*Math.sin(performance.now()/300);
+    ctx.fillStyle = `rgba(232,121,249,${pulse})`;
+    ctx.beginPath(); ctx.arc(cx-s*0.09, cy-s*0.55, s*0.045, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+s*0.09, cy-s*0.55, s*0.045, 0, Math.PI*2); ctx.fill();
+    // capa hecha jirones
+    ctx.strokeStyle = "rgba(192,38,211,0.5)";
+    ctx.lineWidth = Math.max(1.5, s*0.06);
+    const wind = Math.sin(performance.now()/260)*s*0.06;
+    ctx.beginPath();
+    ctx.moveTo(cx-s*0.2, cy-s*0.3);
+    ctx.quadraticCurveTo(cx-s*0.45, cy-s*0.05+wind, cx-s*0.5, cy+s*0.2+wind);
+    ctx.stroke();
+    return;
+  }
+
+  // cabeza / máscara ninja
+  ctx.fillStyle = isPlayer? "#eafff1" : "#ffffff";
+  ctx.beginPath();
+  ctx.arc(cx, cy-s*0.55, s*0.28, 0, Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = "#111";
+  ctx.fillRect(cx-s*0.24, cy-s*0.62, s*0.48, s*0.14);
+  // ojos
+  ctx.fillStyle = isPlayer? "#4ade80" : "#facc15";
+  ctx.beginPath(); ctx.arc(cx-s*0.09, cy-s*0.55, s*0.035, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+s*0.09, cy-s*0.55, s*0.035, 0, Math.PI*2); ctx.fill();
+  // banda
+  ctx.fillStyle = isPlayer? "#22c55e" : "#333";
+  ctx.fillRect(cx-s*0.3, cy-s*0.5, s*0.6, s*0.08);
+  // cola de la banda ondeando (solo el jugador)
+  if(isPlayer){
+    ctx.strokeStyle = "#3fd67c";
+    ctx.lineWidth = Math.max(1.2, s*0.06);
+    ctx.lineCap = "round";
+    const tailWind = Math.sin(performance.now()/220)*s*0.08;
+    ctx.beginPath();
+    ctx.moveTo(cx+s*0.25, cy-s*0.58);
+    ctx.quadraticCurveTo(cx+s*0.42, cy-s*0.5+tailWind, cx+s*0.5, cy-s*0.35+tailWind*1.3);
+    ctx.stroke();
+  }
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+// ---------- HUD ----------
+function updateHUD(){
+  $('hudName').textContent = player.name;
+  $('hpText').textContent = `${player.hp}/${player.hpMax}`;
+  $('hpBar').style.width = clamp(player.hp/player.hpMax*100,0,100)+'%';
+  $('enText').textContent = `${player.en}/${player.enMax}`;
+  $('enBar').style.width = clamp(player.en/player.enMax*100,0,100)+'%';
+  $('lvlText').textContent = player.level;
+  $('xpBar').style.width = clamp(player.xp/player.xpNext*100,0,100)+'%';
+  $('zoneText').textContent = currentZone.name;
+}
+
+// ---------- Diálogos ----------
+function startDialog(speaker, lines){
+  dialogSpeaker = speaker;
+  dialogQueue = lines.slice();
+  gameState = "dialog";
+  $('dialogBox').style.display = 'block';
+  advanceDialog();
+}
+function advanceDialog(){
+  if(dialogQueue.length===0){
+    $('dialogBox').style.display='none';
+    gameState = "explore";
+    return;
+  }
+  $('dialogName').textContent = dialogSpeaker;
+  $('dialogText').textContent = dialogQueue.shift();
+}
+
+// ---------- Movimiento y triggers ----------
+function setMapChar(zone, gx, gy, ch){
+  const row = zone.map[gy];
+  zone.map[gy] = row.slice(0,gx) + ch + row.slice(gx+1);
+}
+
+function handleInteract(){
+  // interactúa con la celda a la que mira el jugador
+  let fx=player.x, fy=player.y;
+  if(player.dir==='up') fy--;
+  if(player.dir==='down') fy++;
+  if(player.dir==='left') fx--;
+  if(player.dir==='right') fx++;
+  const t = tileAt(fx,fy);
+  const z = currentZone;
+
+  if(t==='P'||t==='Q'||t==='R'){
+    const npc = z.npcs[t];
+    if(npc) startDialog(npc.name, npc.lines);
+    return;
+  }
+  if(t==='I'){
+    const item = z.items && z.items['I'];
+    if(item){
+      item.give();
+      startDialog("Objeto encontrado", [`Has conseguido: ${item.name}.`]);
+      setMapChar(z, fx, fy, '.');
+    }
+    return;
+  }
+  if(t==='K' && !z.bossDefeated){
+    startBattle(z.boss.id, true);
+    return;
+  }
+}
+
+function tryMove(dx,dy,dir){
+  player.dir = dir;
+  const nx = player.x+dx, ny = player.y+dy;
+  const t = tileAt(nx,ny);
+  if(BLOCKING.has(t)) return;
+
+  // salidas de zona (identificadas por coordenadas)
+  if(t==='X' || t==='Y'){
+    const z = currentZone;
+    const exit = z.exits[`${nx},${ny}`];
+    if(exit) doZoneTransition(exit);
+    return;
+  }
+
+  player.x = nx; player.y = ny;
+
+  // encuentro aleatorio
+  const z = currentZone;
+  if(z.encounterRate>0 && t==='E'){
+    if(chance(z.encounterRate)){
+      const pool = z.enemyPool;
+      const enemyId = pool[rand(0,pool.length-1)];
+      startBattle(enemyId,false);
+    }
+  }
+}
+
+function doZoneTransition(exit){
+  const fadeEl = $('fade');
+  fadeEl.style.opacity = 1;
+  setTimeout(()=>{
+    player.zoneId = exit.toZone;
+    currentZone = ZONES[exit.toZone];
+    player.x = exit.x; player.y = exit.y;
+    player.checkpoint = {zoneId: exit.toZone, x: exit.x, y: exit.y};
+    updateHUD();
+    fadeEl.style.opacity = 0;
+  }, 380);
+}
+
+// ---------- Combate por turnos ----------
+function startBattle(enemyId, isBoss){
+  const base = ENEMY_DB[enemyId];
+  battle = {
+    enemy: {...base, hpMax: base.hp, isBoss:!!isBoss, id:enemyId},
+    turn:"player",
+    log:"¡" + base.name + " aparece!",
+    over:false
+  };
+  gameState = "battle";
+  $('battleUI').style.display = 'block';
+  renderBattleActions();
+  updateBattleLog();
+}
+
+function updateBattleLog(){
+  $('battleLog').textContent = battle.log;
+}
+
+function renderBattleActions(){
+  const grid = $('actionsGrid');
+  grid.innerHTML = '';
+  const actions = [
+    {label:"⚔ Corte Veloz", act:()=>playerAttack("Corte Veloz")},
+    {label:"🌿 Foco Esmeralda\n(4 energía)", act:()=>playerAttack("Foco Esmeralda"), disabled: player.en<4},
+    {label:"💊 Usar Hierba\n("+(player.inventory["Hierba Curativa"]||0)+")", act:()=>useItem(), disabled:!(player.inventory["Hierba Curativa"]>0)},
+    {label:"🏃 Huir", act:()=>tryFlee(), disabled: battle && battle.enemy.isBoss}
+  ];
+  actions.forEach(a=>{
+    const b = document.createElement('button');
+    b.className='actionbtn';
+    b.textContent=a.label;
+    b.disabled = !!a.disabled || battle.turn!=='player' || battle.over;
+    b.onclick = a.act;
+    grid.appendChild(b);
+  });
+}
+
+function playerAttack(skillName){
+  if(battle.turn!=='player' || battle.over) return;
+  const skill = SKILL_DB[skillName];
+  if(player.en < skill.cost) return;
+  player.en -= skill.cost;
+  const dmg = Math.max(1, Math.round(player.atk*skill.power - battle.enemy.def + rand(-2,2)));
+  battle.enemy.hp -= dmg;
+  battle.log = `Usas ${skillName} e infliges ${dmg} de daño.`;
+  updateHUD();
+  updateBattleLog();
+  renderBattleActions();
+
+  if(battle.enemy.hp<=0){
+    endBattleVictory();
+    return;
+  }
+  battle.turn='enemy';
+  setTimeout(enemyTurn, 700);
+}
+
+function useItem(){
+  if(battle.turn!=='player' || battle.over) return;
+  if(!(player.inventory["Hierba Curativa"]>0)) return;
+  player.inventory["Hierba Curativa"]--;
+  const heal = 14;
+  player.hp = clamp(player.hp+heal,0,player.hpMax);
+  battle.log = `Usas una Hierba Curativa y recuperas ${heal} PV.`;
+  updateHUD();
+  updateBattleLog();
+  renderBattleActions();
+  battle.turn='enemy';
+  setTimeout(enemyTurn, 700);
+}
+
+function tryFlee(){
+  if(battle.turn!=='player' || battle.over) return;
+  if(chance(0.6)){
+    battle.log = "Logras escapar del combate.";
+    updateBattleLog();
+    setTimeout(closeBattle, 700);
+  } else {
+    battle.log = "¡No has podido escapar!";
+    updateBattleLog();
+    battle.turn='enemy';
+    setTimeout(enemyTurn,700);
+  }
+}
+
+function enemyTurn(){
+  if(battle.over) return;
+  const e = battle.enemy;
+  const dmg = Math.max(1, Math.round(e.atk - player.def + rand(-2,2)));
+  player.hp -= dmg;
+  battle.log = `${e.name} ataca e inflige ${dmg} de daño.`;
+  updateHUD();
+  updateBattleLog();
+
+  if(player.hp<=0){
+    battle.over = true;
+    setTimeout(showGameOver, 900);
+    return;
+  }
+  battle.turn='player';
+  renderBattleActions();
+}
+
+function endBattleVictory(){
+  battle.over = true;
+  const e = battle.enemy;
+  battle.log = `¡Has derrotado a ${e.name}!`;
+  updateBattleLog();
+  renderBattleActions();
+
+  if(e.isBoss){
+    currentZone.bossDefeated = true;
+    setTimeout(()=>showWin(), 1200);
+    return;
+  }
+
+  const leveled = gainXP(e.xp);
+  player.gold += e.gold;
+  setTimeout(()=>{
+    if(leveled){
+      startDialogAfterBattle(`¡Subes al nivel ${player.level}! PV y energía máximos aumentan.`);
+    } else {
+      closeBattle();
+    }
+  }, 900);
+}
+
+function startDialogAfterBattle(msg){
+  closeBattle();
+  startDialog("Progreso", [msg]);
+}
+
+function closeBattle(){
+  $('battleUI').style.display='none';
+  gameState='explore';
+  battle=null;
+}
+
+function showGameOver(){
+  $('battleUI').style.display='none';
+  gameState='frozen';
+  $('screenGameOver').classList.remove('hidden');
+}
+
+function showWin(){
+  $('battleUI').style.display='none';
+  gameState='frozen';
+  $('winText').textContent = `${player.name} alcanzó el nivel ${player.level} y liberó Nexoria de la Sombra del Vacío. ¡Una leyenda ninja ha nacido!`;
+  $('screenWin').classList.remove('hidden');
+}
+
+// ---------- Input ----------
+window.addEventListener('keydown', e=>{
+  keys[e.key.toLowerCase()] = true;
+  const isConfirm = (e.key==='Enter'||e.key===' ');
+  if(isConfirm) e.preventDefault(); // evita que Espacio haga scroll de página
+
+  if(isConfirm && e.repeat) return; // ignora auto-repetición al mantener pulsada la tecla
+
+  if(isConfirm && gameState==='dialog'){
+    advanceDialog();
+  } else if(isConfirm && gameState==='explore'){
+    handleInteract();
+  }
+});
+window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()]=false; });
+
+function movementLoop(ts){
+  if(gameState==='explore' && ts-lastMoveTime>MOVE_DELAY){
+    let moved=false;
+    if(keys['arrowup']||keys['w']){ tryMove(0,-1,'up'); moved=true; }
+    else if(keys['arrowdown']||keys['s']){ tryMove(0,1,'down'); moved=true; }
+    else if(keys['arrowleft']||keys['a']){ tryMove(-1,0,'left'); moved=true; }
+    else if(keys['arrowright']||keys['d']){ tryMove(1,0,'right'); moved=true; }
+    if(moved) lastMoveTime = ts;
+  }
+  drawZone();
+  updateHUD();
+  requestAnimationFrame(movementLoop);
+}
+
+// Touch controls
+document.querySelectorAll('#touchpad button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    if(gameState!=='explore') return;
+    const dir = btn.dataset.dir;
+    if(dir==='up') tryMove(0,-1,'up');
+    if(dir==='down') tryMove(0,1,'down');
+    if(dir==='left') tryMove(-1,0,'left');
+    if(dir==='right') tryMove(1,0,'right');
+  });
+});
+$('dialogBox').addEventListener('click', ()=>{ if(gameState==='dialog') advanceDialog(); });
+
+// mostrar touchpad en pantallas táctiles
+if('ontouchstart' in window){ $('touchpad').classList.remove('hidden'); }
+
+// ---------- Pantallas ----------
+$('btnStart').addEventListener('click', ()=>{
+  const nm = $('nameInput').value.trim();
+  if(nm) player.name = nm.slice(0,12);
+  $('screenTitle').classList.add('hidden');
+  requestAnimationFrame(movementLoop);
+  startDialog("Anciana Hoja", [
+    `Bienvenido, ${player.name}. El bosque confía en ti.`,
+    "Explora, habla con quienes encuentres y enfréntate a la Sombra cuando estés listo."
+  ]);
+});
+
+$('btnRetry').addEventListener('click', ()=>{
+  player.hp = player.hpMax;
+  player.en = player.enMax;
+  player.zoneId = player.checkpoint.zoneId;
+  currentZone = ZONES[player.checkpoint.zoneId];
+  player.x = player.checkpoint.x;
+  player.y = player.checkpoint.y;
+  $('screenGameOver').classList.add('hidden');
+  gameState='explore';
+});
+
+$('btnPlayAgain').addEventListener('click', ()=>{
+  location.reload();
+});
+
+updateHUD();
+
+})();
+</script>
+</body>
+</html>

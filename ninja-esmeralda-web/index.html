@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Ninja Esmeralda — Portal de Nexoria</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg0:#060b08;
+    --bg1:#0d1f16;
+    --bg2:#12281c;
+    --line:#2c5a3a;
+    --emerald:#4ade80;
+    --emerald-dark:#1e7a44;
+    --gold:#facc15;
+    --void:#c026d3;
+    --text:#e6f4ea;
+    --text-dim:#8fb89e;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--bg0);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    overflow-x:hidden;
+    min-height:100vh;
+    position:relative;
+  }
+  a{color:inherit; text-decoration:none;}
+
+  /* -------- fondo ambiental -------- */
+  #embers{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+  }
+  .silhouettes{
+    position:fixed; left:0; right:0; bottom:0; height:38vh; z-index:1;
+    pointer-events:none;
+    background:
+      linear-gradient(180deg, rgba(6,11,8,0) 0%, var(--bg0) 92%);
+  }
+  .silhouettes svg{ position:absolute; bottom:0; width:100%; height:100%; opacity:.55; }
+
+  .void-glow{
+    position:fixed; top:-20vh; right:-10vw; width:60vw; height:60vw;
+    background:radial-gradient(circle, rgba(192,38,211,.10) 0%, rgba(192,38,211,0) 65%);
+    z-index:0; pointer-events:none;
+  }
+  .emerald-glow{
+    position:fixed; bottom:-25vh; left:-15vw; width:70vw; height:70vw;
+    background:radial-gradient(circle, rgba(74,222,128,.08) 0%, rgba(74,222,128,0) 65%);
+    z-index:0; pointer-events:none;
+  }
+
+  /* -------- estructura -------- */
+  .wrap{ position:relative; z-index:2; max-width:1120px; margin:0 auto; padding:0 24px; }
+
+  header.hero{
+    padding:min(14vh,120px) 24px 64px;
+    text-align:center;
+  }
+  .eyebrow{
+    font-family:'Rajdhani',sans-serif;
+    font-weight:600;
+    letter-spacing:.32em;
+    text-transform:uppercase;
+    font-size:12.5px;
+    color:var(--emerald);
+    opacity:.85;
+    margin-bottom:18px;
+  }
+  .eyebrow::before, .eyebrow::after{ content:'⟡'; margin:0 10px; color:var(--gold); opacity:.8; }
+  h1.title{
+    font-family:'Rajdhani',sans-serif;
+    font-weight:700;
+    font-size:clamp(44px, 9vw, 92px);
+    letter-spacing:.03em;
+    line-height:.95;
+    background:linear-gradient(180deg, #eafff1 0%, var(--emerald) 55%, var(--emerald-dark) 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    text-shadow:0 0 60px rgba(74,222,128,.25);
+  }
+  p.tagline{
+    max-width:560px; margin:22px auto 0;
+    color:var(--text-dim);
+    font-size:16.5px; line-height:1.65;
+  }
+  p.tagline b{ color:var(--text); font-weight:600; }
+
+  /* -------- tarjetas de portal -------- */
+  main.portals{
+    display:grid;
+    grid-template-columns:repeat(3, 1fr);
+    gap:22px;
+    padding-bottom:90px;
+  }
+  @media (max-width:860px){
+    main.portals{ grid-template-columns:1fr; }
+    header.hero{ padding-top:80px; }
+  }
+
+  .portal{
+    position:relative;
+    display:flex; flex-direction:column;
+    background:linear-gradient(165deg, var(--bg2) 0%, var(--bg1) 100%);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:28px 24px 26px;
+    overflow:hidden;
+    transition:transform .25s ease, border-color .25s ease, box-shadow .25s ease;
+  }
+  .portal:hover, .portal:focus-visible{
+    transform:translateY(-5px);
+    border-color:var(--emerald);
+    box-shadow:0 18px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(74,222,128,.25);
+    outline:none;
+  }
+  .portal:focus-visible{ outline:2px solid var(--gold); outline-offset:3px; }
+
+  /* barrido de filo al pasar el ratón, a juego con las estelas de golpe del propio juego */
+  .portal::before{
+    content:''; position:absolute; inset:0;
+    background:linear-gradient(115deg, transparent 40%, rgba(74,222,128,.16) 50%, transparent 60%);
+    transform:translateX(-120%);
+    transition:transform .55s ease;
+    pointer-events:none;
+  }
+  .portal:hover::before{ transform:translateX(120%); }
+
+  .portal-index{
+    font-family:'Rajdhani',sans-serif; font-weight:700; font-size:13px;
+    color:var(--text-dim); letter-spacing:.18em;
+  }
+  .portal-glyph{
+    width:46px; height:46px; margin:14px 0 18px;
+    border-radius:10px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:22px;
+    background:rgba(74,222,128,.08);
+    border:1px solid var(--line);
+  }
+  .portal h2{
+    font-family:'Rajdhani',sans-serif; font-weight:700; font-size:25px;
+    color:var(--text); letter-spacing:.01em; margin-bottom:6px;
+  }
+  .portal .kind{
+    font-size:12px; color:var(--gold); font-weight:600; letter-spacing:.06em;
+    margin-bottom:14px;
+  }
+  .portal p.desc{
+    color:var(--text-dim); font-size:14.5px; line-height:1.6; flex:1;
+  }
+  .portal .cta{
+    margin-top:20px;
+    font-family:'Rajdhani',sans-serif; font-weight:600; font-size:15px;
+    color:var(--emerald);
+    display:flex; align-items:center; gap:8px;
+  }
+  .portal .cta .arrow{ transition:transform .25s ease; }
+  .portal:hover .cta .arrow{ transform:translateX(5px); }
+
+  .portal.duelo .portal-glyph{ background:rgba(192,38,211,.10); }
+  .portal.duelo .cta{ color:#e879f9; }
+  .portal.duelo:hover{ border-color:var(--void); box-shadow:0 18px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(192,38,211,.28); }
+  .portal.duelo::before{ background:linear-gradient(115deg, transparent 40%, rgba(192,38,211,.16) 50%, transparent 60%); }
+
+  /* -------- sendero destacado: Nexoria 3D (creador de personajes + mundo) -------- */
+  .portal.feature{
+    grid-column:1 / -1;
+    display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px 28px;
+    padding:30px 30px;
+    border-color:rgba(250,204,21,.45);
+    background:
+      radial-gradient(120% 140% at 0% 0%, rgba(74,222,128,.13) 0%, rgba(74,222,128,0) 55%),
+      linear-gradient(165deg, var(--bg2) 0%, var(--bg1) 100%);
+  }
+  .portal.feature:hover{ border-color:var(--gold); box-shadow:0 18px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(250,204,21,.3); }
+  .portal.feature .portal-glyph{ width:64px; height:64px; font-size:32px; margin:0; background:rgba(250,204,21,.08); border-color:rgba(250,204,21,.4); }
+  .portal.feature .badge{
+    display:inline-block; margin-left:10px; padding:2px 8px; border-radius:999px;
+    background:var(--gold); color:#1a1405; font-size:11px; font-weight:700; letter-spacing:.08em; vertical-align:middle;
+  }
+  .portal.feature .desc{ max-width:620px; }
+  .feature-actions{ display:flex; flex-direction:column; gap:10px; min-width:210px; }
+  .btn{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:12px 16px; border-radius:10px;
+    font-family:'Rajdhani',sans-serif; font-weight:700; font-size:16px; letter-spacing:.02em;
+    transition:transform .2s ease, background .2s ease, border-color .2s ease;
+  }
+  .btn .arrow{ transition:transform .2s ease; }
+  .btn:hover .arrow{ transform:translateX(4px); }
+  .btn:focus-visible{ outline:2px solid var(--gold); outline-offset:3px; }
+  .btn.primary{ background:var(--emerald); color:#05140b; }
+  .btn.primary:hover{ background:#6ee7a0; }
+  .btn.ghost{ border:1px solid var(--line); color:var(--text); background:rgba(74,222,128,.05); }
+  .btn.ghost:hover{ border-color:var(--emerald); }
+  .btn small{ font-family:'Inter',sans-serif; font-weight:500; font-size:11.5px; color:inherit; opacity:.75; }
+  @media (max-width:860px){
+    .portal.feature{ grid-template-columns:1fr; padding:26px 22px; }
+    .feature-actions{ min-width:0; }
+  }
+
+  /* -------- pie -------- */
+  footer{
+    position:relative; z-index:2;
+    border-top:1px solid var(--line);
+    padding:34px 24px 46px;
+    text-align:center;
+  }
+  footer .lore{
+    max-width:620px; margin:0 auto 18px;
+    color:var(--text-dim); font-size:13.5px; line-height:1.7;
+  }
+  footer .credit{
+    font-family:'Rajdhani',sans-serif; letter-spacing:.14em; text-transform:uppercase;
+    font-size:11.5px; color:var(--text-dim); opacity:.6;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto;}
+    .portal::before{ transition:none; }
+    #embers{ display:none; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="embers"></canvas>
+<div class="void-glow"></div>
+<div class="emerald-glow"></div>
+<div class="silhouettes">
+  <svg viewBox="0 0 1200 300" preserveAspectRatio="none">
+    <polygon points="0,300 40,120 80,300" fill="#173a24"/>
+    <polygon points="70,300 130,80 190,300" fill="#173a24"/>
+    <polygon points="170,300 220,150 270,300" fill="#122e1d"/>
+    <polygon points="250,300 320,60 390,300" fill="#173a24"/>
+    <polygon points="360,300 410,160 460,300" fill="#122e1d"/>
+    <polygon points="430,300 500,90 570,300" fill="#173a24"/>
+    <polygon points="540,300 600,140 660,300" fill="#122e1d"/>
+    <polygon points="630,300 700,70 770,300" fill="#173a24"/>
+    <polygon points="740,300 800,160 860,300" fill="#122e1d"/>
+    <polygon points="820,300 890,90 960,300" fill="#173a24"/>
+    <polygon points="930,300 990,150 1050,300" fill="#122e1d"/>
+    <polygon points="1010,300 1080,80 1150,300" fill="#173a24"/>
+    <polygon points="1120,300 1170,160 1200,300" fill="#122e1d"/>
+  </svg>
+</div>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Un mundo · Cuatro senderos</div>
+    <h1 class="title">NINJA ESMERALDA</h1>
+    <p class="tagline">
+      La <b>Sombra del Vacío</b> se extiende por Nexoria y despierta a los oni cambiaformas.
+      Elige cómo enfrentarla: explorando, saltando, cara a cara… o creando tu propio ninja en la Nexoria 3D.
+    </p>
+  </header>
+
+  <main class="portals">
+    <div class="portal feature">
+      <div class="portal-glyph">🌐</div>
+      <div>
+        <div class="portal-index">SENDERO 04 <span class="badge">NUEVO</span></div>
+        <h2>Nexoria 3D</h2>
+        <div class="kind">Mundo abierto en 3D · Creador de personajes · Multijugador</div>
+        <p class="desc">Crea tu ninja (clase, colores y complexión) y explora Nexoria en primera persona: construye con bloques, excava, enfréntate a los grandes jefes hasta Lord Umbra y juega con tus amigos.</p>
+      </div>
+      <div class="feature-actions">
+        <a class="btn primary" href="ninja-esmeralda-3d-crear-personaje.html">
+          <span>Crear personaje<br><small>Diseña tu ninja</small></span><span class="arrow">→</span>
+        </a>
+        <a class="btn ghost" href="ninja-esmeralda-3d-mundo.html">
+          <span>Entrar al mundo<br><small>Con tu último personaje</small></span><span class="arrow">→</span>
+        </a>
+      </div>
+    </div>
+
+    <a class="portal" href="ninja-esmeralda.html">
+      <div class="portal-index">SENDERO 01</div>
+      <div class="portal-glyph">🌿</div>
+      <h2>Aventura en Nexoria</h2>
+      <div class="kind">RPG de exploración</div>
+      <p class="desc">Recorre el Claro, la Cueva del Eco y el Templo Umbrío. Habla con quien encuentres, combate por turnos y descubre qué despertó a la Sombra.</p>
+      <div class="cta">Entrar al claro <span class="arrow">→</span></div>
+    </a>
+
+    <a class="portal" href="ninja-esmeralda-plataformas.html">
+      <div class="portal-index">SENDERO 02</div>
+      <div class="portal-glyph">🥷</div>
+      <h2>Saltos de Sombra</h2>
+      <div class="kind">Plataformas 2D</div>
+      <p class="desc">Corre, salta y encadena el Tornajudo entre precipicios y oni al acecho. Encuentra el pergamino perdido antes de llegar al final del sendero.</p>
+      <div class="cta">Empezar a correr <span class="arrow">→</span></div>
+    </a>
+
+    <a class="portal duelo" href="ninja-esmeralda-duelo.html">
+      <div class="portal-index">SENDERO 03</div>
+      <div class="portal-glyph">⚔️</div>
+      <h2>Duelo de Sombras</h2>
+      <div class="kind">Combate 1 contra 1</div>
+      <p class="desc">Elige entre ocho guerreros, cada uno con su propio golpe de firma. Historia, Aventura con mejoras y monedas, o Versus a dos jugadores.</p>
+      <div class="cta">Elegir luchador <span class="arrow">→</span></div>
+    </a>
+  </main>
+</div>
+
+<footer>
+  <p class="lore">Los cuatro senderos comparten un mismo mundo: los mismos ninjas, los mismos oni, la misma Sombra. Lo que cambia es cómo decides enfrentarte a ella.</p>
+  <div class="credit">Ninja Esmeralda · Universo original</div>
+</footer>
+
+<script>
+(function(){
+  // Motas ambientales (luciérnagas/brasas) a juego con el tono de los tres juegos.
+  const canvas = document.getElementById('embers');
+  const ctx = canvas.getContext('2d');
+  let w, h, particles;
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function resize(){
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  }
+  function makeParticles(){
+    const count = Math.min(60, Math.floor((w*h)/26000));
+    particles = Array.from({length:count}, ()=>({
+      x: Math.random()*w,
+      y: Math.random()*h,
+      r: 0.6+Math.random()*1.8,
+      vy: 0.15+Math.random()*0.35,
+      vx: (Math.random()-0.5)*0.25,
+      phase: Math.random()*Math.PI*2,
+      gold: Math.random()<0.28
+    }));
+  }
+  function tick(){
+    ctx.clearRect(0,0,w,h);
+    const t = performance.now()/1000;
+    for(const p of particles){
+      p.y -= p.vy;
+      p.x += p.vx + Math.sin(t+p.phase)*0.15;
+      if(p.y < -10){ p.y = h+10; p.x = Math.random()*w; }
+      const alpha = 0.35 + 0.35*Math.sin(t*1.3+p.phase);
+      ctx.beginPath();
+      ctx.fillStyle = p.gold ? `rgba(250,204,21,${alpha*0.8})` : `rgba(74,222,128,${alpha*0.7})`;
+      ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+      ctx.fill();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  resize();
+  makeParticles();
+  window.addEventListener('resize', ()=>{ resize(); makeParticles(); });
+  if(!reduceMotion){ requestAnimationFrame(tick); }
+})();
+</script>
+
+</body>
+</html>
