@@ -2,7 +2,7 @@
 
 Juegos de navegador de Ninja Esmeralda. Abre `index.html` (el portal) para elegir sendero.
 
-**Versión 2.0 · 30 de noviembre de 2026**
+**Versión 2.0 · 1 de diciembre de 2026**
 
 ### Novedades de la versión 2.0
 - **Un espacio nuevo, sin suelo:** se genera solo, por trozos a tu alrededor, con **asteroides** (roca con hierro, azufre y magnetita, que se minan con pico) y **naves gatunas** de bloques de hierro, con orejas de gato y ojos amarillos.
@@ -12,6 +12,8 @@ Juegos de navegador de Ninja Esmeralda. Abre `index.html` (el portal) para elegi
 
 - **Granadas de 7 tipos:** normal, impulso (empuja sin dañar), mólotov (deja fuego 2 s), retardo (pita y estalla muy fuerte), mina (estalla si pasas), parálisis (deja quieto) y gas (nube tóxica). Y el **barreno** (3 tablones + 1 liana + 1 TNT), que funciona como la de retardo. No abren boquete pero afectan a toda criatura del área; si un gatito muere sin lanzarlas, las suelta.
 - **Los lobos cazan:** persiguen ovejas, conejos y serpientes, e intentan atrapar monos.
+
+- **Premios justos:** si una criatura mata a otra, el premio no es para ti (lo que suelta se queda en el suelo); lo que vence tu mascota sí cuenta.
 
 ### Novedades de la versión 1.2
 - **El Bandido Cactus cae con estilo:** al vencerle se resbala con una **monda de plátano**, cae de espaldas (el sombrero sale volando) y se queda tumbado con estrellitas antes de desaparecer.

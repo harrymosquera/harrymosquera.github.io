@@ -1375,6 +1375,7 @@
 <div id="startOverlay">
   <div class="start-card">
     <h1>Nexoria te espera</h1>
+    <div style="font-size:12px;opacity:.7;margin:-6px 0 8px;letter-spacing:.04em">Versión 2.0 · 1 de diciembre de 2026</div>
     <p>Haz clic para tomar el control de tu personaje. El ratón quedará capturado por la ventana — pulsa Esc en cualquier momento para soltarlo.</p>
     <div class="keys">
       <span class="keycap"><b>W A S D</b> moverse</span>
@@ -8994,13 +8995,13 @@ function updateWolves(dt){
               try{ playCritter('lobo', w.x, w.z, false); }catch(e){}
               _reactAttacker = w; try{ provokeCreature(c, 'flee', w); }catch(e){} _reactAttacker = null;  // el mono trepa por la liana
               const reach = (c.hangY !== undefined) ? c.hangY + (c._climb || 0) - 1.2 : (c.group ? +c.group.position.y || 0 : 0); // altura de sus pies
-              if(reach < 1.7){ _reactAttacker = w; try{ prey.apply(c, 2); }catch(e){} _reactAttacker = null; } // si cuelga muy bajo, ¡lo pilla!
+              if(reach < 1.7){ _reactAttacker = w; try{ byCreature(w, c, () => prey.apply(c, 2)); }catch(e){} _reactAttacker = null; } // si cuelga muy bajo, ¡lo pilla!
             }
             if(w._monkeyTry > 6){ w._ignoreMonkey = c; w._ignoreUntil = performance.now() + 25000; w._monkeyTry = 0; } // se rinde
           }
         } else if(dpr < 1.3 && w.biteCd <= 0){                                 // ¡mordisco!
           w.biteCd = 1.0; w.head.rotation.x = 0.5;
-          _reactAttacker = w; try{ prey.apply(c, 2); }catch(e){} _reactAttacker = null;
+          _reactAttacker = w; try{ byCreature(w, c, () => prey.apply(c, 2)); }catch(e){} _reactAttacker = null;
           try{ playCritter('lobo', w.x, w.z, false); }catch(e){}
           if(c.dead || c.hp <= 0) w.fullT = 45;                                // ha comido: un rato sin cazar
         }
@@ -10429,7 +10430,7 @@ function grenadeBlast(g){
   try{ forEachEnemy((c, cx, cz, apply)=>{
     const cy = _cY(c), d = Math.hypot(cx - x, cy + 0.5 - y, cz - z);
     if(d > fx.r) return;
-    if(fx.dc) try{ apply(c, fx.dc); }catch(e){}
+    if(fx.dc) try{ if(g.owner === 'alien') byCreature(g.src || { alien:true }, c, () => apply(c, fx.dc)); else apply(c, fx.dc); }catch(e){}
     if(fx.push){
       const k = (1 - d/fx.r*0.6)*fx.push, hd = Math.hypot(cx - x, cz - z) || 1;
       const ux = (cx - x)/hd, uz = (cz - z)/hd;
@@ -10446,8 +10447,8 @@ function grenadeBlast(g){
         playerImpulse = { x:ux*k, y: inSpace ? uy*k : Math.max(4, uy*k + 5), z:uz*k, t:0.35 }; }
     }
   }
-  if(fx.fire){ fireZones.push({ x, y, z, r:fx.r, t:fx.fire, tick:0 }); try{ igniteNear(x, y, z, fx.r, 0.2); }catch(e){} }
-  if(fx.gas) fireZones.push({ x, y, z, r:fx.r, t:fx.gas, tick:0.3, gas:true });            // nube de GAS
+  if(fx.fire){ fireZones.push({ x, y, z, r:fx.r, t:fx.fire, tick:0, owner:g.owner, src:g.src }); try{ igniteNear(x, y, z, fx.r, 0.2); }catch(e){} }
+  if(fx.gas) fireZones.push({ x, y, z, r:fx.r, t:fx.gas, tick:0.3, gas:true, owner:g.owner, src:g.src });            // nube de GAS
   if(fx.stun){                                                                          // PARÁLISIS
     try{ forEachEnemy((c, cx, cz)=>{ if(Math.hypot(cx - x, _cY(c) + 0.5 - y, cz - z) <= fx.r){ c.stunTimer = Math.max(c.stunTimer || 0, fx.stun); try{ for(let q=0;q<5;q++) spawnSkillSpark(cx, _cY(c) + 1, cz, 0xfff04a, (Math.random()-0.5)*2, Math.random()*2, (Math.random()-0.5)*2); }catch(e){} } }); }catch(e){}
     if(playerRig && !isDead){ const p = playerRig.position; if(Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z) <= fx.r){
@@ -10483,7 +10484,7 @@ function updateGrenades(dt){
       else spawnSkillSpark(F.x + Math.cos(a)*r, F.y + 0.05, F.z + Math.sin(a)*r, Math.random() < 0.5 ? 0xff6a1a : 0xffd04a, 0, 1.5 + Math.random()*2, 0); }catch(e){}
     if(F.tick <= 0){
       F.tick = F.gas ? 0.7 : 0.5;
-      try{ forEachEnemy((c, cx, cz, apply)=>{ if(Math.hypot(cx - F.x, cz - F.z) <= F.r && Math.abs(_cY(c) - F.y) < 2) try{ apply(c, 1); }catch(e){} }); }catch(e){}
+      try{ forEachEnemy((c, cx, cz, apply)=>{ if(Math.hypot(cx - F.x, cz - F.z) <= F.r && Math.abs(_cY(c) - F.y) < 2) try{ if(F.owner === 'alien') byCreature(F.src || { alien:true }, c, () => apply(c, 1)); else apply(c, 1); }catch(e){} }); }catch(e){}
       if(playerRig && !isDead && (F.gas || !potionActive('fuego'))){ const p = playerRig.position; if(Math.hypot(p.x - F.x, p.z - F.z) <= F.r && Math.abs(p.y - F.y) < (F.gas ? 2.2 : 1.6)) try{ damagePlayer(1); if(F.gas) showActionNote('☁️ ¡Gas tóxico! Sal de la nube.'); }catch(e){} }
     }
     if(F.t <= 0) fireZones.splice(i, 1);
@@ -10544,6 +10545,31 @@ function clearGrenades(){
   grenadesLive.length = 0; fireZones.length = 0; playerImpulse = null;
 }
 
+// ================= PREMIOS: SOLO SI LA VICTORIA ES TUYA (v2.0) =================
+// Cuando una criatura mata a otra (un lobo que caza, un bandido que pelea con un
+// oni, la granada de un gatito…), el premio NO es para ti: ni PX, ni monedas, ni
+// logros, ni objetos directos a tu inventario. Lo que la presa suelte se queda
+// en el suelo donde cayó. (Lo que mata TU mascota sí cuenta como tuyo.)
+let _creatureKiller = null, _creatureVictim = null;
+function byCreature(att, victim, fn){
+  const pk = _creatureKiller, pv = _creatureVictim;
+  if(att && !att.tamed && !att.pet){ _creatureKiller = att; _creatureVictim = victim || null; }
+  try{ return fn(); } finally { _creatureKiller = pk; _creatureVictim = pv; }
+}
+function installCreatureKillRewards(){
+  const _px = addPx, _coins = addCoins, _ach = achieve, _inv = addItemToInventory;
+  addPx = function(){ if(_creatureKiller) return; return _px.apply(this, arguments); };
+  addCoins = function(){ if(_creatureKiller) return; return _coins.apply(this, arguments); };
+  achieve = function(){ if(_creatureKiller) return; return _ach.apply(this, arguments); };
+  addItemToInventory = function(id){
+    if(_creatureKiller){                                     // no va a tu mochila: se queda donde murió
+      const v = _creatureVictim || _creatureKiller;
+      try{ if(inSpace) dropItemAt(id, v.x, v.z, (typeof v.y === 'number' ? v.y : 0) + 0.4); else dropItemAt(id, v.x, v.z); }catch(e){}
+      return true;
+    }
+    return _inv.apply(this, arguments);
+  };
+}
 // La serpiente muerde al jugador.
 function snakeBite(){
   damagePlayer(poisonImmune ? 1 : 2);
@@ -12649,6 +12675,10 @@ function nightCandidates(b){
   return list;
 }
 function nightDealDamage(kind, ref, amount, att){
+  if(kind !== 'player') return byCreature(att, ref, () => _nightDealDamage(kind, ref, amount, att)); // (v2.0) entre criaturas: premio para nadie
+  return _nightDealDamage(kind, ref, amount, att);
+}
+function _nightDealDamage(kind, ref, amount, att){
   switch(kind){
     case 'player': // true = daño de un acechador nocturno. El arma del bandido se para; el zarpazo del lobo, no
       if(att && !att.werewolf) meleeStrike(att, amount, true); else { try{ attackFx(att, 0xd0d0e8); }catch(e){} damagePlayer(amount, true); } break;
@@ -14101,6 +14131,7 @@ const TANUKI_QA = [
   { t:'combate', k:['cangrejo infernal muerto','cadaver cangrejo','cadáver cangrejo','im dead','i\'m dead','still dead','bocadillo'], a:'Cuando vences al CANGREJO INFERNAL su cuerpo se queda allí para siempre: sin su gema, con los ojos en cruz y un bocadillo de cómic que dice «I\'m dead!». Si te alejas de esa zona y vuelves, dirá «I\'m still dead!». No se puede minar ni golpear, y las crías de cangrejo no pueden meterse en él.' },
   { t:'basico', k:['espacio 2','asteroide','asteroides','nave gatuna','naves gatunas','laberinto','nodriza','colocar en el espacio','punto de referencia','minar en el espacio'], a:'🚀 En el ESPACIO no hay suelo: se genera solo por trozos a tu alrededor. Hay ASTEROIDES (roca con hierro, azufre y magnetita: se minan con PICO) y NAVES GATUNAS de bloques de hierro con orejas de gato, que por dentro son LABERINTOS. La NAVE NODRIZA (enorme, de 2 pisos) está a unos 70 m del cohete: entra por la popa, cruza el laberinto, sube por el hueco y llegarás a la sala del trono, donde te espera el MIAURISCAL. Los gatitos hostiles te esperan dentro (algunos con GRANADAS). Para COLOCAR un bloque necesitas un PUNTO DE REFERENCIA: apunta a un bloque y se pega a su cara.' },
   { t:'combate', k:['granada','granadas','mina','minas','molotov','mólotov','impulso','retardo','granada de impulso','granada de retardo','paralisis','parálisis','granada de gas','gas','barreno'], a:'💣 Hay 7 GRANADAS: NORMAL (estalla al caer), IMPULSO (no hace daño, pero empuja muchísimo), MÓLOTOV (quema y deja el sitio ardiendo 2 s), RETARDO (pita 2,5 s y luego estalla MUY fuerte), MINA (se queda en el suelo y estalla cuando alguien pasa por encima; las tuyas solo las pisan las criaturas), PARÁLISIS (todo lo del área se queda quieto 4 s; tú, 2,5 s) y GAS (una nube tóxica 5 s que quita 1 cada 0,7 s). Además puedes fabricar un BARRENO (3 tablones + 1 liana + 1 TNT), que funciona como la de retardo. No abren boquete, pero afectan a TODA criatura del área (y a ti si estás dentro). Las llevan los gatitos alien de las naves: si uno muere antes de lanzártelas, las suelta y puedes usarlas tú (clic derecho para lanzar).' },
+  { t:'combate', k:['premio','premios','quien gana','botin de otros','botín de otros','criaturas se matan','mato otra criatura','pelea entre criaturas'], a:'🏆 Solo ganas el premio (PX, monedas, logros y objetos a tu mochila) si la victoria es TUYA. Cuando una criatura mata a otra (un lobo que caza una oveja, un bandido que pelea con un oni, la granada de un gatito…), no recibes nada: lo que la presa suelte se queda en el suelo donde cayó. Lo que vence TU mascota sí cuenta como tuyo.' },
   { t:'combate', k:['recogen objetos','recogen','roban','cogen objetos','humanoides','enemigos con arma','enemigos con armadura','sueltan al morir','botin humanoide','botín humanoide'], a:'¡Ojo con lo que dejas en el suelo! Los seres HUMANOIDES (oni, oni sombríos, bandidos y hombres lobo, tengus, redcaps, draconianos y guerreros mono; los tanukis NO) recogen lo que flota: si no están peleando contigo, van a por el objeto y se lo guardan (hasta 6). Si es un ARMA, SUSTITUYE a la que llevaban: su maza, lanza o espada desaparece, empuñan la nueva en esa mano y te pegan con la fuerza de esa arma (un bandido que coge un arco se vuelve arquero); si es ARMADURA se la ponen (el casco se ve en su cabeza) y reciben menos daño. Al MORIR sueltan todo lo que habían recogido, con su desgaste.' },
   { t:'fauna', k:['tengu','tengus','espiritu','alado','montaña picos','viento'], a:'Los tengus son espíritus del viento alados que vuelan sobre los picos de las montañas y sobre las aldeas: cada ALDEA tiene siempre 1 o 2 tengus que la sobrevuelan en círculos (mira hacia arriba); los de la montaña vuelan más alto, así que cuesta verlos. No son hostiles… pero protegen la aldea: si atacas a un tanuki, bajan a por ti. Y si llevas en la mano adamantita, una aleación o una gema, te la cogen y te dejan otra cosa valiosa.' },
   { t:'fauna', k:['mono','platano','liana','selva'], a:'Los monos viven en la selva colgados de lianas. Los de ojos rojos son hostiles y te lanzan plátanos (no atraviesan las paredes): si pisas uno, resbalas. Si miras un plátano del suelo y pulsas USAR, lo RECOGES; luego lo LANZAS con el clic izquierdo: si le da a una criatura le quita 1, y la que lo pise resbala. Puedes golpearlos como a cualquier bicho.' },
@@ -24622,6 +24653,7 @@ mpWrapDamageFns();
 installCreatureReactions();   // (v1.2) criaturas atacadas: contraatacan o huyen
 installCreatureGearArmor();   // (v1.2) la armadura recogida protege a los humanoides
 installGearAttackTracker();   // (v1.2) saber quién golpea (para el arma recogida)
+installCreatureKillRewards(); // (v2.0) si una criatura mata a otra, el premio no es tuyo
 // Anfitrión: aplica el golpe de un invitado SIN darse a sí mismo botín ni XP
 // (eso ya lo recibió el invitado) y sin críticos propios.
 function mpSilently(fn){
