@@ -30,6 +30,12 @@ Juegos de navegador de Ninja Esmeralda. Abre `index.html` (el portal) para elegi
 - **Osen Polaren** (antes llamado Misha): suena música de estilo folclórico ruso al enfrentarte a él y, al vencerlo, baila el baile ruso y se va girando como una peonza.
 - **El Cangrejo infernal se queda:** al vencerlo, su cuerpo se queda sin gema, con ojos en cruz y un bocadillo «I'm dead!» (al volver: «I'm still dead!»).
 - **Frascos arrojadizos:** los frascos ya solo se beben; con 1 pólvora + 1 frasco haces su versión arrojadiza, que se lanza al usarla (el vacío es una granada).
+- **Fortalezas por salas:** las Fortalezas Oni tienen un vestíbulo central con puertas a cuatro salas separadas por muros; los onis se reparten entre las salas y los cofres están en salas distintas.
+- **La experiencia es de quien mata:** si a una criatura la mata otra que no es tu mascota, no ganas PX ni orbes.
+- **Bandas sonoras de los jefes** (compuestas para el juego): aventura pirata para el Rey Dragón, marcha imperial cantada con miaus para el Miauriscal, violín endiablado para el Cangrejo infernal, selva para el Rey Mono y órgano con coro para Lord Umbra. El Bandido Cactus no tiene.
+- **Torre de Lord Umbra:** al poner la puerta misteriosa apareces ante una torre rodeada por un foso de lava. El puente levadizo desaparece al entrar; al vencer a Lord Umbra vuelve, y la torre explota en 20 segundos.
+- **Cangrejito violinista:** toca el violín de pie sobre el Cangrejo infernal.
+- **Soldados gatunos:** los gatitos hostiles de las naves son de tres clases: normal (rifle), de choque (garra láser + pistola) y francotirador (rifle largo; te apunta con un láser rojo antes de disparar).
 - **Bomba de animación:** 1 liana + 6 hierro + 1 TNT; mecha larguísima y la fuerza de 5 TNT.
 - **Arreglado el daño por caída:** ahora cuenta también al bajar de un borde andando, y las criaturas se hacen daño a cualquier velocidad de fotogramas.
 - **Arreglado el multijugador por sala:** ya se puede unir otra pestaña o aparato con la misma cuenta, y los mundos con tildes o emojis ya no atascan la conexión.

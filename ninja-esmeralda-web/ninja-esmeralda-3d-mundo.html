@@ -2643,7 +2643,7 @@ const REALM_FLOOR_Y = 0;           // suelo plano del templo
 // (ambos mezclados a 0 en el borde), llano (0) en el resto. El jugador camina
 // sobre esta altura.
 function terrainHeightAt(x, z){
-  if(inVortexRealm) return REALM_FLOOR_Y; // el Templo Umbrío es un suelo plano
+  if(inVortexRealm) return inUmbraMoat(x, z) ? REALM_FLOOR_Y - UT_MOAT_FLOOR : REALM_FLOOR_Y; // suelo plano (salvo el FOSO DE LAVA de la torre)
   const cx = Math.floor(x/CHUNK_SIZE), cz = Math.floor(z/CHUNK_SIZE);
   const b = BIOMES[biomeAt(cx,cz)];
   if(b.incline){
@@ -8487,6 +8487,7 @@ function updateXpDrops(dt){
       if(!c || !c.dead || c._xpSeen) continue;
       c._xpSeen = true;
       if(c.tamed || (mirror && c._mid)) continue;                // tu mascota, o la cuenta el anfitrión
+      if(c._noXp){ _pxFrameGain = 0; continue; }                 // (v2.0) la mató otra criatura: la experiencia no es tuya
       const x = c.x !== undefined ? c.x : (c.group ? c.group.position.x : 0), z = c.z !== undefined ? c.z : (c.group ? c.group.position.z : 0);
       if(Math.hypot(x - px, z - pz) > 45) continue;              // lejos: no la has abatido tú
       let amount = _pxFrameGain;
@@ -9832,6 +9833,483 @@ function tickPolarBearDance(b, dt){
   return false;
 }
 
+// ================= BANDAS SONORAS DE LOS JEFES (v2.1) =================
+// Cada jefe (menos el Bandido Cactus) tiene su música, compuesta para el juego
+// con instrumentos sintetizados por Web Audio. Suena cuando te enfrentas a él,
+// se acelera con su furia y se apaga sola al alejarte o vencerlo:
+//  · Rey Dragón — aventura PIRATA: compás de 6/8, cuerdas a galope, metales y timbales.
+//  · Miauriscal — MARCHA IMPERIAL de su flota… cantada con MIAUS, con tambor militar.
+//  · Cangrejo Infernal — VIOLÍN endiablado (lo toca el cangrejito violinista de su lomo).
+//  · Rey Mono — selva: marimba, bongós y algún «¡uh-uh!».
+//  · Lord Umbra — órgano oscuro y coro; si la torre va a estallar, ¡alarma!
+//  · Osen Polaren conserva su melodía folclórica (FOLK).
+const BMUS = { on:false, id:null, timer:null, gain:null, nextT:0, step:0, tempo:1, want:1, keep:-1e9 };
+function _bmNow(){ return (typeof performance !== 'undefined' ? performance.now() : Date.now()); }
+// nombre de nota → semitonos desde La4 ('C#5' → 4)
+function _nt(n){
+  const base = { C:-9, D:-7, E:-5, F:-4, G:-2, A:0, B:2 }[n[0]];
+  let i = 1, acc = 0;
+  if(n[i] === '#'){ acc = 1; i++; } else if(n[i] === 'b'){ acc = -1; i++; }
+  return base + acc + (parseInt(n.slice(i), 10) - 4)*12;
+}
+function _nf(n){ return 440*Math.pow(2, (typeof n === 'number' ? n : _nt(n))/12); }
+// 'A4:1 D5:2 -:1' → array de pasos: [semitonos, duración] o null
+function _bmTune(str, total){
+  const a = new Array(total).fill(null); let p = 0;
+  for(const tok of str.trim().split(/\s+/)){
+    const [n, l] = tok.split(':'); const len = +l;
+    if(n !== '-' && p < total) a[p] = [_nt(n), len];
+    p += len;
+  }
+  return a;
+}
+// acordes: nombre → [bajo, [notas]]
+const _BM_CH = {
+  Dm:['D2',['D3','F3','A3']], Bb:['Bb1',['Bb2','D3','F3']], C:['C2',['C3','E3','G3']], Gm:['G1',['G2','Bb2','D3']],
+  A:['A1',['A2','C#3','E3']], F:['F1',['F2','A2','C3']], Cm:['C2',['C3','Eb3','G3']], Ab:['Ab1',['Ab2','C3','Eb3']],
+  G:['G1',['G2','B2','D3']], Fm:['F1',['F2','Ab2','C3']], Am:['A1',['A2','C3','E3']], E:['E1',['E2','G#2','B2']],
+  Em:['E1',['E2','G2','B2']], D:['D2',['D3','F#3','A3']], Eb:['Eb2',['Eb3','G3','Bb3']]
+};
+const _bmUp = (n, oct) => _nt(n) + 12*oct;
+
+// ---- instrumentos ----
+function _bmG(t, vol, a, hold, rel){
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + a);
+  g.gain.setValueAtTime(vol*0.8, t + Math.max(a, hold));
+  g.gain.exponentialRampToValueAtTime(0.0006, t + Math.max(a, hold) + rel);
+  g.connect(BMUS.gain);
+  return { g, end: t + Math.max(a, hold) + rel + 0.05 };
+}
+function _bmO(type, f, t, end, dest){ const o = audioCtx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.connect(dest); o.start(t); o.stop(end); return o; }
+function _bmF(type, f, q, dest){ const fl = audioCtx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; if(q) fl.Q.value = q; fl.connect(dest); return fl; }
+const BMI = {
+  string(s, t, dur, vol){ const f = _nf(s), E = _bmG(t, vol, 0.025, dur, 0.14), lp = _bmF('lowpass', 2300, 0, E.g);
+    _bmO('sawtooth', f, t, E.end, lp); _bmO('sawtooth', f*1.006, t, E.end, lp); },
+  violin(s, t, dur, vol){ const f = _nf(s), E = _bmG(t, vol, 0.03, dur, 0.12);
+    const pk = audioCtx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 2800; pk.gain.value = 7; pk.connect(E.g);
+    const lp = _bmF('lowpass', 5200, 0, pk);
+    const o = _bmO('sawtooth', f, t, E.end, lp);
+    const lfo = audioCtx.createOscillator(), lg = audioCtx.createGain(); lfo.frequency.value = 6.2; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f*(dur > 0.2 ? 0.012 : 0.005), t + 0.12);
+    lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(E.end); },
+  pizz(s, t, vol){ const f = _nf(s), E = _bmG(t, vol, 0.004, 0.01, 0.2); _bmO('triangle', f, t, E.end, E.g); const E2 = _bmG(t, vol*0.3, 0.004, 0.005, 0.08); _bmO('sine', f*2, t, E2.end, E2.g); },
+  brass(s, t, dur, vol){ const f = _nf(s), E = _bmG(t, vol, 0.03, dur, 0.1);
+    const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(450, t); lp.frequency.linearRampToValueAtTime(2400, t + 0.06); lp.frequency.linearRampToValueAtTime(1500, t + Math.max(0.1, dur)); lp.connect(E.g);
+    _bmO('sawtooth', f, t, E.end, lp); _bmO('square', f*0.998, t, E.end, lp); },
+  // ¡MIAU! la nota sube y baja como un maullido y el filtro dibuja la «m-i-a-u»
+  meow(s, t, dur, vol){ const f = _nf(s), d = Math.max(0.16, dur), E = _bmG(t, vol, 0.035, d*0.85, 0.12);
+    const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.4;
+    bp.frequency.setValueAtTime(520, t); bp.frequency.linearRampToValueAtTime(2100, t + Math.min(0.12, d*0.35)); bp.frequency.linearRampToValueAtTime(950, t + d); bp.connect(E.g);
+    const o = _bmO('sawtooth', f*0.82, t, E.end, bp);
+    o.frequency.linearRampToValueAtTime(f*1.05, t + Math.min(0.11, d*0.3)); o.frequency.linearRampToValueAtTime(f, t + d*0.6); o.frequency.linearRampToValueAtTime(f*0.88, t + d);
+    const o2 = _bmO('triangle', f*1.64, t, E.end, bp); o2.frequency.linearRampToValueAtTime(f*1.7, t + d*0.4); },
+  timp(s, t, vol){ const f = _nf(s), E = _bmG(t, vol, 0.005, 0.02, 0.6); const o = _bmO('sine', f*1.5, t, E.end, E.g); o.frequency.exponentialRampToValueAtTime(f, t + 0.08); BMI.noise(t, vol*0.5, 'lowpass', 500, 0.08); },
+  kick(t, vol){ const E = _bmG(t, vol, 0.004, 0.01, 0.26); const o = _bmO('sine', 140, t, E.end, E.g); o.frequency.exponentialRampToValueAtTime(42, t + 0.13); },
+  snare(t, vol){ BMI.noise(t, vol, 'bandpass', 2200, 0.12); const E = _bmG(t, vol*0.5, 0.003, 0.005, 0.07); _bmO('triangle', 190, t, E.end, E.g); },
+  noise(t, vol, type, f, dec){ const src = audioCtx.createBufferSource(); src.buffer = noiseBuffer();
+    const E = _bmG(t, vol, 0.003, 0.004, dec), fl = _bmF(type, f, type === 'bandpass' ? 1.2 : 0, E.g);
+    src.connect(fl); src.start(t, Math.random()*0.3); src.stop(E.end); },
+  marimba(s, t, vol){ const f = _nf(s), E = _bmG(t, vol, 0.003, 0.01, 0.38); _bmO('sine', f, t, E.end, E.g); const E2 = _bmG(t, vol*0.35, 0.002, 0.004, 0.06); _bmO('sine', f*4, t, E2.end, E2.g); },
+  bongo(f, t, vol){ const E = _bmG(t, vol, 0.003, 0.005, 0.15); const o = _bmO('sine', f*1.45, t, E.end, E.g); o.frequency.exponentialRampToValueAtTime(f, t + 0.03); },
+  hoot(t, vol){ const E = _bmG(t, vol, 0.03, 0.18, 0.1); const o = _bmO('sine', 420, t, E.end, E.g); o.frequency.linearRampToValueAtTime(720, t + 0.16); o.frequency.linearRampToValueAtTime(560, t + 0.28); },
+  organ(s, t, dur, vol){ const f = _nf(s), E = _bmG(t, vol, 0.07, dur, 0.22);
+    _bmO('sine', f, t, E.end, E.g); const h2 = audioCtx.createGain(); h2.gain.value = 0.5; h2.connect(E.g); _bmO('sine', f*2, t, E.end, h2);
+    const h3 = audioCtx.createGain(); h3.gain.value = 0.28; h3.connect(E.g); _bmO('sine', f*3, t, E.end, h3);
+    const sq = audioCtx.createGain(); sq.gain.value = 0.12; sq.connect(E.g); _bmO('square', f*0.5, t, E.end, sq); },
+  choir(s, t, dur, vol){ const f = _nf(s), E = _bmG(t, vol, 0.25, dur, 0.3);
+    const b1 = _bmF('bandpass', 780, 2.2, E.g), b2 = _bmF('bandpass', 1150, 3, E.g);
+    for(const k of [0.997, 1.004]){ const o = _bmO('sawtooth', f*k, t, E.end, b1); o.connect(b2); } },
+  bell(s, t, vol){ const f = _nf(s); for(const [m, v, d] of [[1,1,1.6],[2.76,0.45,0.8],[5.4,0.25,0.4]]){ const E = _bmG(t, vol*v, 0.004, 0.01, d); _bmO('sine', f*m, t, E.end, E.g); } },
+  siren(t, dur, vol, up){ const E = _bmG(t, vol, 0.02, dur, 0.05); const o = _bmO('square', up ? 620 : 830, t, E.end, _bmF('lowpass', 1800, 0, E.g)); o.frequency.linearRampToValueAtTime(up ? 830 : 620, t + dur); }
+};
+function _bmMel(tr, st, t, sd, fn){ const m = tr.mel[st]; if(m) fn(m[0], m[1]*sd); }
+
+// ---- las pistas (melodías originales) ----
+const BM_TRACKS = {
+  // REY DRAGÓN: aventura pirata en Re menor, 6/8 (corcheas), 16 compases
+  dragon: { step:0.13, bar:6, chords:['Dm','Dm','Bb','C','Dm','Dm','Gm','A','F','C','Dm','A','Bb','C','Dm','Dm'],
+    mel:_bmTune('A4:1 D5:2 D5:1 E5:1 F5:1  G5:2 F5:1 E5:2 D5:1  F5:2 D5:1 Bb4:3  C5:1 E5:1 G5:1 E5:3 ' +
+                'A4:1 D5:2 D5:1 E5:1 F5:1  A5:2 G5:1 F5:2 E5:1  D5:1 Bb4:1 D5:1 G5:3  C#5:2 E5:1 A5:3 ' +
+                'A5:1 A5:1 C6:1 A5:2 F5:1  G5:2 E5:1 C5:3  F5:1 E5:1 D5:1 A5:2 F5:1  E5:2 C#5:1 A4:3 ' +
+                'D5:1 F5:1 Bb5:1 A5:2 G5:1  G5:1 E5:1 C5:1 G5:2 E5:1  F5:2 E5:1 D5:2 C#5:1  D5:3 -:3', 96),
+    play(st, t, sd){ const bar = Math.floor(st/6), pos = st % 6, [root, tri] = _BM_CH[this.chords[bar]];
+      BMI.string(_bmUp(root, 1), t, sd*0.7, (pos === 0 || pos === 3) ? 0.075 : 0.045);              // galope de chelos
+      if(pos === 0) BMI.timp(_bmUp(root, 1), t, 0.22);
+      if(pos === 3 && bar % 2) BMI.timp(_bmUp(root, 1) + 7, t, 0.13);
+      if(pos === 0 || pos === 3) for(const n of tri) BMI.brass(_bmUp(n, 1), t, sd*1.3, 0.022);       // golpes de metal
+      if(pos === 0 && bar % 4 === 0) BMI.noise(t, 0.035, 'highpass', 6000, 0.9);                      // platillo
+      _bmMel(this, st, t, sd, (n, d) => { BMI.string(n, t, d*0.9, 0.07); BMI.string(n - 12, t, d*0.9, 0.03); });
+    } },
+  // MIAURISCAL: marcha imperial gatuna en Do menor (semicorcheas), la melodía la MAÚLLAN
+  miauriscal: { step:0.14, bar:16, chords:['Cm','Cm','Ab','G','Cm','Fm','G','Cm'],
+    mel:_bmTune('C5:4 C5:3 Eb5:1 G5:4 G5:4  Ab5:3 G5:1 F5:3 Eb5:1 D5:8  Eb5:4 Eb5:3 F5:1 Ab5:4 C6:4  B5:3 Ab5:1 G5:3 F5:1 G5:8 ' +
+                'C6:4 G5:3 Eb5:1 C5:4 Eb5:4  F5:3 Ab5:1 G5:3 F5:1 Eb5:8  Ab5:4 G5:3 F5:1 Eb5:4 D5:4  C5:8 -:4 G4:3 G4:1', 128),
+    play(st, t, sd){ const bar = Math.floor(st/16), pos = st % 16, [root, tri] = _BM_CH[this.chords[bar]];
+      if(pos === 0 || pos === 8) BMI.kick(t, 0.2);
+      if(pos === 4 || pos === 12) BMI.snare(t, 0.09);
+      else if(pos % 2 === 0) BMI.snare(t, 0.025);
+      if(bar % 2 && pos >= 13) BMI.snare(t, 0.045);                                               // redoble
+      const bassAt = { 0:3, 3:1, 4:4, 8:3, 11:1, 12:4 };
+      if(bassAt[pos] !== undefined) BMI.brass(_bmUp(root, 1), t, sd*bassAt[pos]*0.85, 0.06);       // tuba con puntillo
+      if(pos === 0 || pos === 8) for(const n of tri) BMI.brass(_bmUp(n, 1), t, sd*7, 0.016);
+      _bmMel(this, st, t, sd, (n, d) => { BMI.meow(n, t, d*0.92, 0.12); BMI.brass(n - 12, t, d*0.85, 0.018); });
+    } },
+  // CANGREJO INFERNAL: violín endiablado en La menor (2/4, semicorcheas) con pizzicato
+  violin: { step:0.085, bar:8, chords:['Am','Am','E','E','Am','Am','Dm','E','Dm','Am','E','Am','Dm','Am','E','Am'],
+    mel:_bmTune('E5:1 F5:1 E5:1 D#5:1 E5:2 A5:2  C6:1 B5:1 A5:1 G#5:1 A5:4  B5:1 C6:1 B5:1 A5:1 G#5:2 E5:2  F5:1 E5:1 D5:1 C5:1 B4:4 ' +
+                'A4:1 C5:1 E5:1 A5:1 C6:2 B5:2  A5:1 G#5:1 A5:1 B5:1 C6:2 E6:2  D6:1 C6:1 A5:1 F5:1 D5:2 F5:2  E5:2 G#5:2 B5:4 ' +
+                'D6:3 C6:1 A5:2 F5:2  E5:3 A5:1 C6:2 A5:2  B5:1 A5:1 G#5:1 F5:1 E5:2 D5:2  C5:2 E5:2 A5:4 ' +
+                'F5:1 A5:1 D6:1 F6:1 E6:2 D6:2  C6:1 B5:1 A5:1 E5:1 C6:2 A5:2  G#5:1 A5:1 B5:1 D6:1 C6:1 B5:1 G#5:2  A5:4 -:4', 128),
+    play(st, t, sd){ const bar = Math.floor(st/8), pos = st % 8, [root, tri] = _BM_CH[this.chords[bar]];
+      if(pos === 0) BMI.pizz(_bmUp(root, 1), t, 0.13);
+      if(pos === 4) BMI.pizz(_bmUp(root, 1) + 7, t, 0.1);
+      if(pos === 2 || pos === 6){ for(const n of tri) BMI.pizz(_bmUp(n, 1), t, 0.035); BMI.noise(t, 0.012, 'highpass', 7000, 0.05); }
+      _bmMel(this, st, t, sd, (n, d) => BMI.violin(n, t, d*0.95, 0.085));
+    } },
+  // REY MONO: selva en Sol (semicorcheas): marimba, bongós, maraca y «¡uh-uh!»
+  mono: { step:0.11, bar:16, chords:['G','Em','C','D','G','Em','D','G'],
+    mel:_bmTune('G5:2 A5:2 B5:3 D6:1 B5:4 A5:4  G5:3 E5:1 D5:4 E5:2 G5:2 A5:4  B5:2 D6:2 E6:3 D6:1 B5:4 G5:4  A5:3 B5:1 A5:2 G5:2 E5:8 ' +
+                'G5:2 A5:2 B5:3 D6:1 B5:4 A5:4  G5:3 E5:1 D5:4 G5:2 A5:2 B5:4  D6:2 E6:2 G6:4 E6:2 D6:2 B5:4  A5:2 B5:2 A5:2 E5:2 G5:8', 128),
+    play(st, t, sd){ const bar = Math.floor(st/16), pos = st % 16, [root] = _BM_CH[this.chords[bar]];
+      const bassAt = { 0:0, 3:0, 6:7, 8:12, 11:7, 14:0 };
+      if(bassAt[pos] !== undefined) BMI.marimba(_bmUp(root, 1) + bassAt[pos], t, 0.11);
+      if(pos === 2 || pos === 6 || pos === 10 || pos === 14) BMI.bongo(420, t, 0.08);
+      if(pos === 0 || pos === 7 || pos === 12) BMI.bongo(250, t, 0.09);
+      if(pos % 2 === 0) BMI.noise(t, 0.018, 'highpass', 7500, 0.04);
+      if(pos === 0 && bar % 4 === 3) BMI.hoot(t + sd*8, 0.05);
+      _bmMel(this, st, t, sd, (n, d) => { BMI.marimba(n, t, 0.11); BMI.marimba(n + 12, t, 0.025); });
+    } },
+  // LORD UMBRA: órgano y coro en Re menor, 3/4 lento
+  umbra: { step:0.22, bar:6, chords:['Dm','Bb','Gm','A','Dm','Eb','Gm','A'],
+    mel:_bmTune('D5:2 F5:2 A5:2  Bb5:4 A5:2  G5:2 Bb5:2 D6:2  C#6:4 A5:2  D6:2 C6:2 Bb5:2  Bb5:2 G5:2 Eb5:2  D5:2 G5:2 Bb5:2  A5:6', 48),
+    play(st, t, sd){ const bar = Math.floor(st/6), pos = st % 6, [root, tri] = _BM_CH[this.chords[bar]];
+      if(pos === 0){
+        BMI.organ(_bmUp(root, 1), t, sd*5.6, 0.06);
+        for(const n of tri) BMI.organ(_bmUp(n, 1), t, sd*5.6, 0.028);
+        BMI.choir(_bmUp(tri[2], 2), t, sd*5.6, 0.05);
+        BMI.kick(t, 0.22); BMI.timp(_bmUp(root, 1), t, 0.18);
+        if(bar % 4 === 0){ BMI.bell('D5', t, 0.05); BMI.bell('G#5', t + sd, 0.035); }      // el tritono, el «intervalo del diablo»
+      }
+      if(pos === 4) BMI.kick(t, 0.1);
+      _bmMel(this, st, t, sd, (n, d) => { BMI.organ(n, t, d*0.9, 0.04); BMI.choir(n, t, d*0.9, 0.025); });
+    } },
+  // ¡LA TORRE VA A ESTALLAR! el tema de Umbra a toda prisa, con sirena y redobles
+  derrumbe: { step:0.13, bar:6, chords:['Dm','Bb','Gm','A','Dm','Eb','Gm','A'],
+    mel:null,
+    play(st, t, sd){ const bar = Math.floor(st/6), pos = st % 6, [root, tri] = _BM_CH[this.chords[bar]];
+      if(pos === 0){ BMI.organ(_bmUp(root, 1), t, sd*5.5, 0.05); for(const n of tri) BMI.brass(_bmUp(n, 1), t, sd*2, 0.02); BMI.kick(t, 0.24); }
+      if(pos === 3) BMI.kick(t, 0.14);
+      BMI.snare(t, pos % 3 === 0 ? 0.08 : 0.03);
+      if(pos === 0 || pos === 3) BMI.siren(t, sd*3, 0.03, pos === 0);
+      _bmMel(BM_TRACKS.umbra, st, t, sd, (n, d) => BMI.brass(n, t, d*0.9, 0.05));
+    } }
+};
+BM_TRACKS.derrumbe.mel = BM_TRACKS.umbra.mel;
+// ---- motor ----
+function bmSchedule(){
+  if(!audioCtx || !BMUS.on) return;
+  if(_bmNow() - BMUS.keep > 700){ bmStop(); return; }
+  const tr = BM_TRACKS[BMUS.id]; if(!tr) { bmStop(); return; }
+  BMUS.tempo += (BMUS.want - BMUS.tempo)*0.2;
+  const len = tr.mel.length;
+  while(BMUS.nextT < audioCtx.currentTime + 0.25){
+    const t = BMUS.nextT, st = BMUS.step, sd = tr.step/BMUS.tempo;
+    try{ tr.play(st, t, sd); }catch(e){}
+    BMUS.nextT += sd;
+    BMUS.step = (st + 1) % len;
+  }
+}
+function bmStart(id){
+  if(BMUS.on && BMUS.id === id) return;
+  if(BMUS.on) bmStop();
+  if(!BM_TRACKS[id]) return;
+  try{ ensureAudio(); }catch(e){}
+  if(!audioCtx) return;
+  BMUS.gain = audioCtx.createGain(); BMUS.gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+  BMUS.gain.gain.exponentialRampToValueAtTime(0.85, audioCtx.currentTime + 0.8);
+  BMUS.gain.connect(masterGain || audioCtx.destination);
+  BMUS.id = id; BMUS.nextT = audioCtx.currentTime + 0.12; BMUS.step = 0; BMUS.tempo = BMUS.want = 1; BMUS.on = true;
+  BMUS.timer = setInterval(bmSchedule, 40);
+}
+function bmStop(){
+  if(!BMUS.on) return;
+  BMUS.on = false; clearInterval(BMUS.timer); BMUS.timer = null;
+  const g = BMUS.gain; BMUS.gain = null; BMUS.id = null;
+  try{ const t = audioCtx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6); setTimeout(()=>{ try{ g.disconnect(); }catch(e){} }, 800); }catch(e){}
+}
+function _bmPos(c){ const p = c.group && c.group.position; return { x:(c.x !== undefined ? c.x : (p ? p.x : 0)), y:(c.y !== undefined ? c.y : (p ? p.y : 0)), z:(c.z !== undefined ? c.z : (p ? p.z : 0)) }; }
+// ¿Qué música toca ahora? → { id, tempo } o null (el Bandido Cactus no tiene banda sonora)
+function bossMusicWanted(){
+  if(!playerRig || isDead) return null;
+  if(typeof FOLK !== 'undefined' && FOLK.on) return null;                   // suena la de Osen Polaren
+  const P = playerRig.position;
+  const near = (c, r) => { const q = _bmPos(c); return Math.hypot(q.x - P.x, q.z - P.z) < r; };
+  if(inSpace){
+    if(boss && !boss.dead){ const q = _bmPos(boss); if(Math.hypot(q.x - P.x, q.y - P.y, q.z - P.z) < 34) return { id:'miauriscal', tempo: boss.hp <= BOSS_MAX_HP*0.5 ? 1.12 : 1 }; }
+    return null;
+  }
+  if(inVortexRealm){
+    if(umbraTower.countdown !== null && !umbraTower.exploded) return { id:'derrumbe', tempo:1 };
+    if(umbraTower.inside && (umbraFight || (lordUmbra && !lordUmbra.dead))) return { id:'umbra', tempo:(lordUmbra && lordUmbra.hp <= lordUmbra.hpMax*0.4) ? 1.15 : 1 };
+    return null;
+  }
+  if(dragonKing && !dragonKing.dead && near(dragonKing, 50)) return { id:'dragon', tempo:(dragonKing.enraged || dragonKing.hp <= dragonKing.hpMax*0.5) ? 1.12 : 1 };
+  if(infernalBoss && !infernalBoss.dead && near(infernalBoss, INFERNAL_SIGHT + 8)) return { id:'violin', tempo: infernalBoss.enraged ? 1.25 : 1 };
+  if(monkeyKing && !monkeyKing.dead && near(monkeyKing, 40)) return { id:'mono', tempo:(monkeyKing.enraged || monkeyKing.hp <= monkeyKing.hpMax*0.5) ? 1.12 : 1 };
+  return null;
+}
+function updateBossMusic(dt){
+  const w = bossMusicWanted();
+  if(!w) return;                                         // (se apaga sola a los 0,7 s)
+  BMUS.keep = _bmNow();
+  if(!BMUS.on || BMUS.id !== w.id) bmStart(w.id);
+  BMUS.want = w.tempo;
+}
+
+// ================= EL CANGREJITO VIOLINISTA (v2.1) =================
+// Un mini cangrejo con pajarita, de pie sobre el lomo del Cangrejo Infernal,
+// toca el violín (el arco va al ritmo de la música). Si el jefe cae, se queda
+// cabizbajo, con el violín bajado, sobre su cuerpo.
+function buildFiddlerCrab(){
+  const g = new THREE.Group();
+  const shell = new THREE.MeshToonMaterial({ color:0xff7a3a, gradientMap:toonGradient });
+  const shellD = new THREE.MeshToonMaterial({ color:0xc8552a, gradientMap:toonGradient });
+  const wood = new THREE.MeshToonMaterial({ color:0x8a3f14, gradientMap:toonGradient });
+  const woodL = new THREE.MeshToonMaterial({ color:0xc0702a, gradientMap:toonGradient });
+  const black = new THREE.MeshBasicMaterial({ color:0x111111 });
+  const white = new THREE.MeshBasicMaterial({ color:0xffffff });
+  const hair = new THREE.MeshBasicMaterial({ color:0xf3ead2 });
+  // cuerpo erguido
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), shell); body.scale.set(1, 1.25, 0.8); body.position.y = 0.1; g.add(body);
+  // patitas
+  [-1,1].forEach(s => { for(let k=0;k<2;k++){ const l = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.07, 4), shellD); l.position.set(s*(0.03 + k*0.02), 0.03, -0.01 + k*0.02); l.rotation.z = s*0.4; g.add(l); } });
+  // ojos en sus pedúnculos
+  [-1,1].forEach(s => {
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 4), shellD); st.position.set(s*0.025, 0.2, 0.02); g.add(st);
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), white); e.position.set(s*0.025, 0.23, 0.025); g.add(e);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 5), black); p.position.set(s*0.025, 0.23, 0.04); g.add(p);
+  });
+  // pajarita de concierto
+  [-1,1].forEach(s => { const b = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.03, 4), black); b.position.set(s*0.014, 0.155, 0.055); b.rotation.z = s*Math.PI/2; g.add(b); });
+  // VIOLÍN bajo la «barbilla», sujeto con la pinza izquierda
+  const violin = new THREE.Group();
+  const vb = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.03, 0.022), wood); violin.add(vb);
+  const vw = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.026, 0.024), woodL); vw.position.x = 0.005; violin.add(vw);   // cintura clara
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.008, 0.008), black); neck.position.x = -0.07; violin.add(neck);
+  const scroll = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 5), wood); scroll.position.x = -0.106; violin.add(scroll);
+  violin.position.set(-0.035, 0.15, 0.06); violin.rotation.set(0, 0.35, 0.45); g.add(violin);
+  const clawL = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), shellD); clawL.position.set(-0.1, 0.17, 0.065); g.add(clawL);
+  // brazo del ARCO (pivota en el hombro derecho)
+  const bowArm = new THREE.Group(); bowArm.position.set(0.06, 0.13, 0.04);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.05, 4), shellD); arm.rotation.z = Math.PI/2; arm.position.x = 0.02; bowArm.add(arm);
+  const clawR = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 5), shellD); clawR.position.set(0.045, 0, 0.01); bowArm.add(clawR);
+  const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.17, 4), wood); bow.rotation.z = Math.PI/2 - 0.25; bow.position.set(-0.03, 0.02, 0.03); bowArm.add(bow);
+  const bowHair = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.0015, 0.16, 3), hair); bowHair.rotation.copy(bow.rotation); bowHair.position.set(-0.03, 0.012, 0.032); bowArm.add(bowHair);
+  g.add(bowArm);
+  g.userData.tags = ['NPJ','cangrejo','violinista','músico'];
+  return { group:g, bowArm, violin, t:Math.random()*10 };
+}
+// Lo pone de pie sobre el lomo del cangrejo (coordenadas locales del jefe)
+function attachFiddler(crabGroup){
+  const f = buildFiddlerCrab();
+  f.baseY = 0.57; f.group.position.set(0.3, f.baseY, -0.3);   // sobre el lomo, detrás de las púas
+  f.group.scale.setScalar(1.5);
+  crabGroup.add(f.group);
+  return f;
+}
+function animateFiddler(f, dt, fast){
+  if(!f) return;
+  f.t += dt*(fast ? 1.35 : 1);
+  const beat = f.t*(BMUS.on && BMUS.id === 'violin' ? 1/(BM_TRACKS.violin.step*2/BMUS.tempo) : 5.5)*Math.PI;
+  f.bowArm.rotation.z = Math.sin(beat)*0.55;                 // el arco va y viene
+  f.bowArm.rotation.y = Math.sin(beat)*0.25;
+  f.group.rotation.z = Math.sin(f.t*2.6)*0.12;               // se balancea, entregado a la música
+  f.group.position.y = (f.baseY || 0.57) + Math.abs(Math.sin(f.t*5.2))*0.012;
+  f.violin.rotation.z = 0.45 + Math.sin(f.t*2.6)*0.05;
+}
+function fiddlerMourn(f){
+  if(!f) return;
+  f.bowArm.rotation.set(0, 0, 1.0);                           // el arco caído
+  f.violin.rotation.set(0, 0.2, 1.2);                         // el violín bajado
+  f.group.rotation.set(0.35, 0, 0);                           // cabizbajo
+}
+
+// ================= LA TORRE DE LORD UMBRA (v2.1) =================
+// Al poner la PUERTA MISTERIOSA apareces ante una torre negra rodeada por un
+// FOSO DE LAVA. Un PUENTE LEVADIZO cruza el foso hasta la puerta de la torre;
+// cuando entras, el puente se ESFUMA a tu espalda: no hay vuelta atrás hasta
+// vencer a Lord Umbra (dentro está su guardia de Onis Sombríos y su trono).
+// Al vencerlo, el puente vuelve y la torre ESTALLA en 20 segundos: ¡corre
+// hasta el vórtice de regreso!
+const UT_R = 24, UT_MOAT_IN = 24.6, UT_MOAT_OUT = 31, UT_GATE_HALF = 2.4, UT_BRIDGE_HALF = 2.1;
+const UT_ARRIVE_Z = 40, UT_HEIGHT = 18, UT_BOOM_T = 20, UT_MOAT_FLOOR = 2.4;
+const umbraTower = { group:null, bridge:null, bridgeState:'down', bridgeT:0, inside:false, countdown:null, lastSec:null, exploded:false, boomFx:0 };
+function resetUmbraTower(){
+  umbraTower.group = null; umbraTower.bridge = null; umbraTower.bridgeState = 'down'; umbraTower.bridgeT = 0;
+  umbraTower.inside = false; umbraTower.countdown = null; umbraTower.lastSec = null; umbraTower.exploded = false; umbraTower.boomFx = 0;
+}
+function _utRel(x, z){ return { dx:x - REALM_ORIGIN.x, dz:z - REALM_ORIGIN.z }; }
+function onUmbraBridge(x, z){
+  const { dx, dz } = _utRel(x, z);
+  return (umbraTower.bridgeState === 'down' || umbraTower.bridgeState === 'returning') && Math.abs(dx) <= UT_BRIDGE_HALF && dz > UT_MOAT_IN - 0.6 && dz < UT_MOAT_OUT + 0.6;
+}
+// ¿(x,z) cae en el foso de lava (y no hay puente debajo)?
+function inUmbraMoat(x, z){
+  if(!inVortexRealm) return false;
+  const { dx, dz } = _utRel(x, z), r = Math.hypot(dx, dz);
+  return r > UT_MOAT_IN && r < UT_MOAT_OUT && !onUmbraBridge(x, z);
+}
+function umbraMoatFluid(x, z){
+  return inUmbraMoat(x, z) ? { surfaceY:REALM_FLOOR_Y - 0.5, floorY:REALM_FLOOR_Y - UT_MOAT_FLOOR, lava:true, cold:false } : null;
+}
+function buildUmbraTower(parent){
+  const O = REALM_ORIGIN, F = REALM_FLOOR_Y;
+  const g = new THREE.Group();
+  const stone = new THREE.MeshToonMaterial({ color:0x221a2e, gradientMap:toonGradient, side:THREE.DoubleSide });
+  const stoneD = new THREE.MeshToonMaterial({ color:0x140f1d, gradientMap:toonGradient, side:THREE.DoubleSide });
+  const trim = new THREE.MeshToonMaterial({ color:0x6a3aa0, gradientMap:toonGradient });
+  const lavaM = new THREE.MeshToonMaterial({ color:0xd2521e, emissive:new THREE.Color(0xff5a1e), emissiveIntensity:0.75, gradientMap:toonGradient, side:THREE.DoubleSide });
+  const glow = new THREE.MeshBasicMaterial({ color:0xb060ff });
+  // suelo de dentro (redondo) y explanada de fuera
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(UT_MOAT_IN, UT_MOAT_IN, 1, 40), stoneD); inner.position.set(O.x, F - 0.5, O.z); inner.receiveShadow = true; g.add(inner);
+  const outer = new THREE.Mesh(new THREE.RingGeometry(UT_MOAT_OUT, 95, 48), stoneD); outer.rotation.x = -Math.PI/2; outer.position.set(O.x, F - 0.002, O.z); outer.receiveShadow = true; g.add(outer);
+  // FOSO DE LAVA: paredes del foso y lava burbujeante al fondo
+  for(const r of [UT_MOAT_IN, UT_MOAT_OUT]){ const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, UT_MOAT_FLOOR, 48, 1, true), stone); w.position.set(O.x, F - UT_MOAT_FLOOR/2, O.z); g.add(w); }
+  const lava = new THREE.Mesh(new THREE.RingGeometry(UT_MOAT_IN, UT_MOAT_OUT, 48), lavaM); lava.rotation.x = -Math.PI/2; lava.position.set(O.x, F - 0.55, O.z); g.add(lava);
+  umbraTower.lava = lava;
+  // MURALLA redonda con el hueco de la puerta mirando hacia ti (+z)
+  const gap = (UT_GATE_HALF + 0.2)/UT_R;
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(UT_R, UT_R + 0.4, UT_HEIGHT, 40, 1, true, gap, Math.PI*2 - gap*2), stone);
+  wall.position.set(O.x, F + UT_HEIGHT/2, O.z); wall.castShadow = true; g.add(wall);
+  const wallIn = new THREE.Mesh(new THREE.CylinderGeometry(UT_R - 1, UT_R - 1, UT_HEIGHT, 40, 1, true, gap*1.05, Math.PI*2 - gap*2.1), stoneD);
+  wallIn.position.set(O.x, F + UT_HEIGHT/2, O.z); g.add(wallIn);
+  // dintel sobre la puerta y escudo de Lord Umbra
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(UT_GATE_HALF*2 + 1.2, UT_HEIGHT - 6, 1.4), stone); lintel.position.set(O.x, F + 6 + (UT_HEIGHT - 6)/2, O.z + UT_R - 0.3); g.add(lintel);
+  const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(1.1), glow); emblem.position.set(O.x, F + 9.5, O.z + UT_R + 0.5); emblem.scale.set(1, 1.4, 0.3); g.add(emblem);
+  for(const s of [-1, 1]){ const horn = new THREE.Mesh(new THREE.ConeGeometry(0.35, 2.2, 6), trim); horn.position.set(O.x + s*1.1, F + 11.4, O.z + UT_R + 0.5); horn.rotation.z = -s*0.4; g.add(horn); }
+  // estandartes morados y antorchas de fuego sombrío a los lados de la puerta
+  for(const s of [-1, 1]){
+    const ban = new THREE.Mesh(new THREE.PlaneGeometry(2, 6), new THREE.MeshToonMaterial({ color:0x4a1a6a, gradientMap:toonGradient, side:THREE.DoubleSide }));
+    ban.position.set(O.x + s*5.2, F + 10, O.z + UT_R + 0.55); g.add(ban);
+    const torch = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1, 6), glow); torch.position.set(O.x + s*3.4, F + 5.6, O.z + UT_R + 0.7); g.add(torch);
+  }
+  // almenas
+  for(let i=0; i<40; i++){
+    if(i % 2) continue;
+    const a = (i/40)*Math.PI*2; if(Math.abs(Math.sin(a/2)) < gap) continue;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 1.2), stone); m.position.set(O.x + Math.sin(a)*(UT_R + 0.2), F + UT_HEIGHT + 0.8, O.z + Math.cos(a)*(UT_R + 0.2)); m.rotation.y = a; g.add(m);
+  }
+  // tejado cónico con aguja y ojo morado en lo alto
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(UT_R + 1.6, 16, 40, 1, true), stoneD); roof.position.set(O.x, F + UT_HEIGHT + 8, O.z); g.add(roof);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.8, 9, 8), trim); spire.position.set(O.x, F + UT_HEIGHT + 20, O.z); g.add(spire);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(1.2, 14, 10), glow); eye.position.set(O.x, F + UT_HEIGHT + 15.5, O.z); g.add(eye);
+  umbraTower.eye = eye;
+  // la muralla no se atraviesa (anillo de obstáculos, salvo el hueco de la puerta)
+  const N = 96;
+  for(let i=0; i<N; i++){
+    const a = (i/N)*Math.PI*2, x = Math.sin(a)*UT_R, z = Math.cos(a)*UT_R;
+    if(z > 0 && Math.abs(x) < UT_GATE_HALF) continue;
+    obstacles.push({ x:O.x + x, z:O.z + z, r:1.0, kind:'roca', realm:true });
+  }
+  // PUENTE LEVADIZO (bisagra junto a la torre; la tabla sale hacia ti)
+  const bridge = new THREE.Group();
+  const deckL = UT_MOAT_OUT - UT_MOAT_IN + 1.2;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(UT_BRIDGE_HALF*2, 0.3, deckL), new THREE.MeshToonMaterial({ color:0x5a3a20, gradientMap:toonGradient, transparent:true, opacity:1 }));
+  deck.position.set(0, -0.15, deckL/2); deck.castShadow = true; deck.receiveShadow = true; bridge.add(deck);
+  for(const s of [-1, 1]){ const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 7, 5), new THREE.MeshToonMaterial({ color:0x55555f, gradientMap:toonGradient })); chain.position.set(s*(UT_BRIDGE_HALF - 0.2), 3.2, 2.6); chain.rotation.x = 0.9; bridge.add(chain); }
+  bridge.position.set(O.x, F, O.z + UT_MOAT_IN - 0.6);
+  g.add(bridge);
+  umbraTower.bridge = bridge; umbraTower.deck = deck;
+  umbraTower.group = g;
+  if(parent) parent.add(g); else if(scene) scene.add(g);
+  return g;
+}
+function _utSetBridgeVisual(k){                               // k: 1 = tendido, 0 = esfumado
+  const b = umbraTower.bridge; if(!b) return;
+  b.visible = k > 0.02;
+  b.rotation.x = -(1 - k)*Math.PI*0.45;                      // se levanta al irse
+  try{ umbraTower.deck.material.opacity = Math.max(0, Math.min(1, k)); }catch(e){}
+}
+// Vencido Lord Umbra: vuelve el puente y empieza la cuenta atrás
+function startTowerCountdown(){
+  if(!inVortexRealm || umbraTower.countdown !== null) return;
+  umbraTower.countdown = UT_BOOM_T; umbraTower.lastSec = null;
+  umbraTower.bridgeState = 'returning'; umbraTower.bridgeT = 0;
+  try{ showActionNote('💥 ¡LA TORRE SE DERRUMBA! Explotará en 20 segundos: el puente ha vuelto… ¡CORRE al vórtice de regreso!'); }catch(e){}
+}
+function _utBeep(hi){
+  try{ ensureAudio(); if(!audioCtx) return; const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = hi ? 1320 : 880; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
+    o.connect(g); g.connect(masterGain); o.start(t); o.stop(t + 0.18); }catch(e){}
+}
+function explodeUmbraTower(){
+  if(umbraTower.exploded) return;
+  umbraTower.exploded = true; umbraTower.countdown = 0;
+  const O = REALM_ORIGIN, F = REALM_FLOOR_Y;
+  for(let i=0; i<18; i++){ const a = Math.random()*Math.PI*2, r = Math.random()*UT_R; try{ explosionFlash(O.x + Math.sin(a)*r, F + 2 + Math.random()*UT_HEIGHT, O.z + Math.cos(a)*r, 3 + Math.random()*4); }catch(e){} }
+  for(let i=0; i<3; i++) try{ playBoom(); }catch(e){}
+  try{ blindNexoria(1.2); }catch(e){}
+  // la torre se viene abajo: desaparecen muralla, tejado y adornos (queda el suelo)
+  if(umbraTower.group) try{ umbraTower.group.children.forEach((m, i) => { if(i > 4 && m !== umbraTower.bridge) m.visible = false; }); }catch(e){}
+  for(const o of obstacles.slice()){ if(o.realm && o.kind === 'roca'){ const oi = obstacles.indexOf(o); if(oi >= 0) obstacles.splice(oi, 1); } }
+  if(!playerRig) return;
+  const { dx, dz } = _utRel(playerRig.position.x, playerRig.position.z), r = Math.hypot(dx, dz);
+  if(r < UT_MOAT_OUT + 4){
+    try{ showActionNote('💥💥 ¡LA TORRE DE LORD UMBRA ESTALLA contigo dentro!'); }catch(e){}
+    try{ damagePlayer(14); }catch(e){}
+  } else {
+    try{ showActionNote('💥 ¡LA TORRE DE LORD UMBRA ESTALLA a tu espalda! Escapaste por los pelos.'); }catch(e){}
+    try{ damagePlayer(2); }catch(e){}
+  }
+  // la dimensión se desmorona: vuelves a Nexoria
+  setTimeout(() => { try{ if(inVortexRealm && !isDead) exitVortexRealm(); }catch(e){} }, 1600);
+}
+function updateUmbraTower(dt){
+  if(!inVortexRealm || !playerRig) return;
+  const T = umbraTower, P = playerRig.position;
+  const { dx, dz } = _utRel(P.x, P.z), r = Math.hypot(dx, dz);
+  // ENTRAR: el puente se esfuma y la guardia de Lord Umbra sale a tu encuentro
+  if(!T.inside && r < UT_R - 1.2 && T.countdown === null){
+    T.inside = true;
+    if(T.bridgeState === 'down'){ T.bridgeState = 'vanishing'; T.bridgeT = 0; }
+    try{ showActionNote('🌉 ¡El puente levadizo se ESFUMA a tu espalda! Solo hay una salida: vencer a LORD UMBRA.'); }catch(e){}
+    try{ if(!umbraFight && !lordUmbra) startUmbraFight(); }catch(e){}
+  }
+  // puente: esfumándose / volviendo
+  if(T.bridgeState === 'vanishing'){
+    T.bridgeT += dt; const k = 1 - Math.min(1, T.bridgeT/1.3); _utSetBridgeVisual(k);
+    if(Math.random() < dt*20 && T.bridge) try{ spawnSkillSpark(REALM_ORIGIN.x + (Math.random()-0.5)*4, REALM_FLOOR_Y + 0.5 + Math.random()*3, REALM_ORIGIN.z + UT_MOAT_IN + Math.random()*6, 0xb060ff, 0, 1.5, 0); }catch(e){}
+    if(k <= 0) T.bridgeState = 'gone';
+  } else if(T.bridgeState === 'returning'){
+    T.bridgeT += dt; const k = Math.min(1, T.bridgeT/1.0); _utSetBridgeVisual(k);
+    if(k >= 1) T.bridgeState = 'down';
+  }
+  // la lava del foso burbujea y el ojo de la torre late
+  if(T.lava && T.lava.material) try{ T.lava.material.emissiveIntensity = 0.55 + 0.3*(0.5 + 0.5*Math.sin(_bmNow()*0.004)); }catch(e){}
+  if(T.eye) try{ T.eye.scale.setScalar(1 + Math.sin(_bmNow()*0.003)*0.12); }catch(e){}
+  // CUENTA ATRÁS
+  if(T.countdown !== null && !T.exploded){
+    T.countdown -= dt;
+    const sec = Math.max(0, Math.ceil(T.countdown));
+    if(sec !== T.lastSec){
+      T.lastSec = sec;
+      _utBeep(sec <= 5);
+      if(sec > 0 && (sec % 5 === 0 || sec <= 5)) try{ showActionNote('⏳ La torre explotará en ' + sec + ' s… ¡al vórtice!'); }catch(e){}
+    }
+    // la torre tiembla y revientan explosiones por los muros, cada vez más
+    T.boomFx -= dt;
+    if(T.boomFx <= 0){
+      T.boomFx = 0.25 + (T.countdown/UT_BOOM_T)*0.9;
+      const a = Math.random()*Math.PI*2;
+      try{ explosionFlash(REALM_ORIGIN.x + Math.sin(a)*UT_R, REALM_FLOOR_Y + 2 + Math.random()*UT_HEIGHT, REALM_ORIGIN.z + Math.cos(a)*UT_R, 1.5 + Math.random()*2); }catch(e){}
+      if(Math.random() < 0.4) try{ playBoom(); }catch(e){}
+    }
+    if(T.group && T.group.position) try{ const s = (1 - T.countdown/UT_BOOM_T)*0.18; T.group.position.x = (Math.random()-0.5)*s; T.group.position.z = (Math.random()-0.5)*s; }catch(e){}
+    if(T.countdown <= 0) explodeUmbraTower();
+  }
+}
+
 // ================= CADÁVER DEL CANGREJO INFERNAL (v1.2) =================
 // Al morir, el Cangrejo infernal NO desaparece: se queda tal cual estaba (mismo
 // caparazón y cañones), pero SIN SU GEMA, con OJOS DE CRUCES y un bocadillo de
@@ -9873,7 +10351,7 @@ function buildInfernalCorpseVisual(x, y, z, yaw){
   const live = infernalCrabs.pop();                          // no es una criatura: fuera de la lista…
   if(live && live.obst){ const oi = obstacles.indexOf(live.obst); if(oi >= 0) obstacles.splice(oi, 1); } // …y de los obstáculos
   infernalBoss = prevBoss;
-  if(live){ try{ live.jewel.visible = false; live.jewelGlow.visible = false; }catch(e){} }   // sin gema
+  if(live){ try{ live.jewel.visible = false; live.jewelGlow.visible = false; }catch(e){} try{ fiddlerMourn(live.fiddler); }catch(e){} }   // sin gema; el violinista, cabizbajo
   const X = new THREE.MeshBasicMaterial({ color:0xf4f4f4 });
   g.traverse(o => { if(o.userData && o.userData.crabEye){
     o.visible = false;
@@ -10227,6 +10705,7 @@ function spawnShipCrew(ship){
     const sp = ship.spawns[q], w = shipWorld(ship, sp.i, sp.j, sp.k);
     const hostile = _svHash(q, 3, ship.oi, ship.ok) < hostileShare;
     const m = addShipKitten(ship, w.x, w.y, w.z, hostile, false);
+    if(hostile) makeSoldier(m, soldierTypeFor(_svHash(q, 17, ship.oi, ship.ok)));   // (v2.1) soldado: normal, de choque o francotirador
     m.gren = (hostile && _svHash(q, 7, ship.ok, ship.oi) < 0.6) ? [0,1].map(z => GRENADE_TYPES[Math.floor(_svHash(q, 13 + z, ship.oi, ship.ok)*GRENADE_TYPES.length)]) : []; // ¡algunos llevan GRANADAS (de 5 tipos)!
     ship.crew.push(m);
   }
@@ -10336,6 +10815,9 @@ function updateAliens(dt){
           m.shootCd = m.enraged ? 0.9 : 1.7;
         }
         if(m.gren && m.gren.length && m.grenCd <= 0 && d < 10){ throwAlienGrenade(m, px, py, pz); m.grenCd = 6; }
+      } else if(m.soldier){
+        moved = soldierCombat(m, dt, px, py, pz, d);                  // (v2.1) rifle / garra + pistola / francotirador
+        if(m.gren && m.gren.length && m.grenCd <= 0 && d < 9 && d > 2.5){ throwAlienGrenade(m, px, py, pz); m.grenCd = 4 + Math.random()*2; }
       } else {
         // por el LABERINTO hacia ti (camino más corto entre las paredes)
         const df = shipDistField(ship, px, py, pz);
@@ -10349,12 +10831,13 @@ function updateAliens(dt){
         // granadas: si te tiene a tiro (a menos de 9 m)
         if(m.gren && m.gren.length && m.grenCd <= 0 && d < 9 && d > 2.5){ throwAlienGrenade(m, px, py, pz); m.grenCd = 4 + Math.random()*2; }
       }
-      if(d < (m.boss ? 2.3 : 1.7) && m.atkCd <= 0){
+      if(!m.soldier && d < (m.boss ? 2.3 : 1.7) && m.atkCd <= 0){
         try{ attackFx(m, 0xd08aff); }catch(e){}
         try{ damagePlayer(m.boss ? (m.enraged ? 5 : 3) : 1); }catch(e){}
         m.atkCd = m.boss ? (m.enraged ? 0.45 : 0.8) : 1.4;
       }
     }
+    if(m.soldier && m.aimT > 0 && !(attacking && here && !isDead)){ m.aimT = 0; if(m.gear && m.gear.laser) m.gear.laser.visible = false; } // (v2.1) te fuiste: deja de apuntar
     if(!moved){
       // te espera en su sitio (flotando un poco)
       const ddx = m.homeX - m.x, ddy = m.homeY + Math.sin(m.phase)*0.08 - m.y, ddz = m.homeZ - m.z, dl = Math.hypot(ddx, ddy, ddz);
@@ -10366,6 +10849,175 @@ function updateAliens(dt){
     else m.group.rotation.y += dt*0.4;
   }
   updateBossBar();
+}
+
+// ================= SOLDADOS GATUNOS (v2.1) =================
+// Los gatitos HOSTILES de las naves son soldados de tres clases:
+//  · NORMAL     — casco verde oliva y RIFLE iónico: te persigue por el laberinto,
+//                 se para a unos 6 m y dispara ráfagas (2 de daño).
+//  · CHOQUE     — armadura roja con hombreras, GARRA LÁSER en una pata y PISTOLA
+//                 en la otra: carga a por ti, te araña de cerca (2) y te dispara
+//                 a media distancia (1). Más vida (3).
+//  · FRANCOTIRADOR — capucha gris, visor y RIFLE largo con mira: no se mueve de
+//                 su puesto; te APUNTA con un láser rojo 1,3 s y dispara fuerte
+//                 (4 de daño) desde muy lejos. ¡Si ves el láser, cúbrete!
+// Los gatitos amistosos y el Miauriscal no son soldados.
+const SOLDIER_TYPES = {
+  normal: { name:'Soldado gatuno',         hp:2, speed:3.0, keep:6,   range:16, shotCd:2.0, shotDmg:2, shotSpeed:30, melee:1, meleeCd:1.4 },
+  choque: { name:'Soldado de choque',      hp:3, speed:4.2, keep:0,   range:9,  shotCd:1.1, shotDmg:1, shotSpeed:34, melee:2, meleeCd:0.8 },
+  sniper: { name:'Francotirador gatuno',   hp:2, speed:0,   keep:0,   range:32, shotCd:3.5, shotDmg:4, shotSpeed:55, melee:1, meleeCd:1.4, aim:1.3 }
+};
+// reparto: 50 % normales, 30 % de choque, 20 % francotiradores
+function soldierTypeFor(h){ return h < 0.5 ? 'normal' : (h < 0.8 ? 'choque' : 'sniper'); }
+function _solMat(c, emissive){ return emissive ? new THREE.MeshBasicMaterial({ color:c }) : new THREE.MeshToonMaterial({ color:c, gradientMap:toonGradient }); }
+// Equipo de cada clase sobre el modelo del gatito (mira hacia +z)
+function addSoldierGear(g, type){
+  const metal = _solMat(0x3a3f47), dark = _solMat(0x1d2127), ion = _solMat(0xff5a4a, true);
+  const ud = {};
+  // bracitos (los gatitos normales no tienen: los soldados sí, para empuñar)
+  const armCol = type === 'choque' ? 0xa83228 : (type === 'sniper' ? 0x3a4048 : 0x5a6a32);
+  const arms = [];
+  for(const s of [-1, 1]){ const a = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 6), _solMat(armCol)); a.position.set(s*0.24, 0.36, 0.1); a.rotation.x = Math.PI/2.6; g.add(a); arms.push(a); }
+  if(type === 'normal'){
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8, 0, Math.PI*2, 0, Math.PI/2), _solMat(0x4a5a2a)); helm.position.y = 0.76; g.add(helm);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 14), _solMat(0x3a4820)); rim.position.y = 0.77; g.add(rim);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.3, 0.33), _solMat(0x4a5a2a)); vest.position.y = 0.33; g.add(vest);
+    // RIFLE iónico a la altura del pecho
+    const rifle = new THREE.Group();
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.18), dark); stock.position.z = -0.05; rifle.add(stock);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.22), metal); body.position.z = 0.12; rifle.add(body);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), dark); mag.position.set(0, -0.08, 0.12); rifle.add(mag);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 6), metal); barrel.rotation.x = Math.PI/2; barrel.position.z = 0.35; rifle.add(barrel);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), ion); tip.position.z = 0.49; rifle.add(tip);
+    rifle.position.set(0.12, 0.4, 0.22); g.add(rifle); ud.gun = rifle; ud.tip = tip;
+  } else if(type === 'choque'){
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 8, 0, Math.PI*2, 0, Math.PI/2), _solMat(0xb8322a)); helm.position.y = 0.76; g.add(helm);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.3), _solMat(0xffc04a)); crest.position.y = 1.02; g.add(crest);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.32, 0.34), _solMat(0xb8322a)); plate.position.y = 0.33; g.add(plate);
+    for(const s of [-1, 1]){ const pad = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), _solMat(0x8a2018)); pad.position.set(s*0.25, 0.48, 0); pad.scale.set(1, 0.7, 1); g.add(pad); }
+    // GARRA LÁSER (pata derecha): tres cuchillas de luz rosa
+    const claw = new THREE.Group();
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 8), metal); cuff.rotation.x = Math.PI/2; claw.add(cuff);
+    for(const dx of [-0.035, 0, 0.035]){ const b = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.025, 0.24), _solMat(0xff4af0, true)); b.position.set(dx, 0, 0.15); claw.add(b); }
+    claw.position.set(0.26, 0.34, 0.24); g.add(claw); ud.claw = claw;
+    // PISTOLA (pata izquierda)
+    const pistol = new THREE.Group();
+    const pb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.16), metal); pb.position.z = 0.06; pistol.add(pb);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), dark); grip.position.set(0, -0.07, 0); pistol.add(grip);
+    const pt = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), ion); pt.position.z = 0.15; pistol.add(pt);
+    pistol.position.set(-0.26, 0.36, 0.22); g.add(pistol); ud.gun = pistol; ud.tip = pt;
+  } else {
+    // FRANCOTIRADOR: capucha, visor verde y rifle largo con mira
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8, 0, Math.PI*2, 0, Math.PI*0.62), _solMat(0x2a2f36)); hood.position.y = 0.72; g.add(hood);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.05), _solMat(0x6aff8a, true)); visor.position.set(0, 0.745, 0.27); g.add(visor); // visor de visión nocturna sobre los ojos
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.08), _solMat(0x2a2f36)); cloak.position.set(0, 0.32, -0.18); g.add(cloak);
+    const rifle = new THREE.Group();
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.22), dark); stock.position.z = -0.08; rifle.add(stock);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.26), metal); body.position.z = 0.15; rifle.add(body);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6), metal); barrel.rotation.x = Math.PI/2; barrel.position.z = 0.55; rifle.add(barrel);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 8), dark); scope.rotation.x = Math.PI/2; scope.position.set(0, 0.07, 0.14); rifle.add(scope);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.01, 8), _solMat(0x6ad0ff, true)); lens.rotation.x = Math.PI/2; lens.position.set(0, 0.07, 0.235); rifle.add(lens);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 5), ion); tip.position.z = 0.83; rifle.add(tip);
+    // LÁSER DE MIRA (rojo, solo cuando te apunta)
+    const laser = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 1), new THREE.MeshBasicMaterial({ color:0xff2020, transparent:true, opacity:0.75 }));
+    laser.visible = false; laser.position.z = 0.83 + 0.5; rifle.add(laser);
+    rifle.position.set(0.1, 0.42, 0.2); g.add(rifle); ud.gun = rifle; ud.tip = tip; ud.laser = laser;
+  }
+  ud.arms = arms;
+  return ud;
+}
+// ¿Línea de tiro libre (sin bloques de la nave entre medias)?
+function spaceLineClear(x0, y0, z0, x1, y1, z1){
+  const d = Math.hypot(x1 - x0, y1 - y0, z1 - z0), n = Math.ceil(d/0.45);
+  for(let i=1; i<n; i++){ const t = i/n; if(spaceSolidAt(x0 + (x1-x0)*t, y0 + (y1-y0)*t, z0 + (z1-z0)*t)) return false; }
+  return true;
+}
+// Disparo de un soldado (usa los proyectiles enemigos: las paredes los paran)
+function fireSoldierShot(m, px, py, pz){
+  if(!scene) return;
+  const T = SOLDIER_TYPES[m.soldier];
+  const sx = m.x, sy = m.y + 0.45, sz = m.z;
+  // un poco de imprecisión (el francotirador casi no falla)
+  const spread = m.soldier === 'sniper' ? 0.05 : (m.soldier === 'choque' ? 0.5 : 0.3);
+  const tx = px + (Math.random()-0.5)*spread, ty = py + 1 + (Math.random()-0.5)*spread, tz = pz + (Math.random()-0.5)*spread;
+  const dx = tx - sx, dy = ty - sy, dz = tz - sz, d = Math.hypot(dx, dy, dz) || 1;
+  const mesh = buildIonBolt();
+  const col = m.soldier === 'sniper' ? 0xff2020 : (m.soldier === 'choque' ? 0xff8a3a : 0xff5a4a);
+  mesh.traverse(o => { if(o.material && o.material.color) o.material.color.setHex(col); });
+  if(m.soldier === 'choque') mesh.scale.setScalar(0.6);
+  if(m.soldier === 'sniper') mesh.scale.set(0.7, 0.7, 1.8);
+  mesh.position.set(sx, sy, sz); mesh.lookAt(tx, ty, tz); scene.add(mesh);
+  bossBolts.push({ mesh, vx:dx/d*T.shotSpeed, vy:dy/d*T.shotSpeed, vz:dz/d*T.shotSpeed, life:Math.max(1.2, T.range/T.shotSpeed + 0.4), dmg:T.shotDmg, src:m, solid:true });
+  try{ playThrow(); }catch(e){}
+}
+let _sniperNoteAt = -1e9;
+// IA de combate de un soldado dentro de su nave (devuelve true si se ha movido)
+function soldierCombat(m, dt, px, py, pz, d){
+  const T = SOLDIER_TYPES[m.soldier], ud = m.gear || {};
+  m.shotCd = (m.shotCd === undefined ? (0.2 + Math.random()*0.5)*T.shotCd : m.shotCd) - dt;
+  const eyeY = m.y + 0.45;
+  let moved = false;
+  // ---- moverse ----
+  if(T.speed > 0){
+    const los = spaceLineClear(m.x, eyeY, m.z, px, py + 1, pz);
+    const stop = T.keep > 0 && los && d < T.keep;          // el normal se planta a ~6 m si te ve
+    if(!stop && d > 1.2){
+      const df = shipDistField(m.ship, px, py, pz);
+      const ci = svCell(m.x), cj = svCell(m.y + 0.4), ck = svCell(m.z);
+      let best = null, bd = df.get(svKey(ci, cj, ck)); if(bd === undefined) bd = 1e9;
+      for(const [a,b,c] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){ const v = df.get(svKey(ci+a, cj+b, ck+c)); if(v !== undefined && v < bd){ bd = v; best = [ci+a, cj+b, ck+c]; } }
+      const S = BLOCK_SIZE, sp = T.speed*dt;
+      const tx = best ? (best[0]+0.5)*S : px, ty = best ? best[1]*S + 0.05 : py, tz = best ? (best[2]+0.5)*S : pz;
+      const ddx = tx - m.x, ddy = ty - m.y, ddz = tz - m.z, dl = Math.hypot(ddx, ddy, ddz) || 1;
+      _mobMove(m, ddx/dl*Math.min(sp, dl), ddy/dl*Math.min(sp, dl), ddz/dl*Math.min(sp, dl)); moved = true;
+    }
+    // ---- disparar ----
+    if(m.shotCd <= 0 && d > (m.soldier === 'choque' ? 2.5 : 1.5) && d < T.range && los){
+      fireSoldierShot(m, px, py, pz);
+      m.shotCd = T.shotCd*(0.85 + Math.random()*0.3);
+      m.recoil = 0.12;
+    }
+  } else {
+    // FRANCOTIRADOR: quieto en su puesto; apunta (láser) y dispara
+    if(m.aimT > 0){
+      m.aimT -= dt;
+      const los = spaceLineClear(m.x, eyeY, m.z, px, py + 1, pz);
+      if(!los || d > T.range + 4){ m.aimT = 0; if(ud.laser) ud.laser.visible = false; }   // te has cubierto
+      else if(ud.laser){ ud.laser.visible = true; const L = Math.max(0.5, d - 0.6); ud.laser.scale.z = L; ud.laser.position.z = 0.83 + L/2; }
+      if(m.aimT <= 0 && los){
+        if(ud.laser) ud.laser.visible = false;
+        fireSoldierShot(m, px, py, pz);
+        m.shotCd = T.shotCd; m.recoil = 0.2;
+      }
+    } else if(m.shotCd <= 0 && d < T.range && d > 2 && spaceLineClear(m.x, eyeY, m.z, px, py + 1, pz)){
+      m.aimT = T.aim;
+      const now = _bmNow();
+      if(now - _sniperNoteAt > 6000){ _sniperNoteAt = now; try{ showActionNote('🎯 ¡Un FRANCOTIRADOR gatuno te apunta! (láser rojo) ¡Cúbrete!'); }catch(e){} }
+    }
+  }
+  // ---- cuerpo a cuerpo ----
+  if(d < (m.soldier === 'choque' ? 1.8 : 1.6) && m.atkCd <= 0){
+    try{ attackFx(m, m.soldier === 'choque' ? 0xff4af0 : 0xd08aff); }catch(e){}
+    const _s = _dmgSrc; _dmgSrc = m; try{ damagePlayer(T.melee); }catch(e){} finally { _dmgSrc = _s; }
+    m.atkCd = T.meleeCd;
+    if(ud.claw) m.slashT = 0.25;
+  }
+  // ---- animación ----
+  if(m.recoil > 0){ m.recoil -= dt; if(ud.gun) ud.gun.position.z = (m.soldier === 'sniper' ? 0.2 : 0.22) - Math.max(0, m.recoil)*0.4; }
+  if(ud.claw){ m.slashT = Math.max(0, (m.slashT || 0) - dt); ud.claw.rotation.y = m.slashT > 0 ? -Math.sin((0.25 - m.slashT)/0.25*Math.PI)*1.4 : Math.sin(m.phase*6)*0.1; }
+  return moved;
+}
+function addShipSoldier(ship, x, y, z, type){
+  const m = addShipKitten(ship, x, y, z, true, false);
+  makeSoldier(m, type);
+  return m;
+}
+function makeSoldier(m, type){
+  if(!SOLDIER_TYPES[type]) return m;
+  m.soldier = type; m.hp = SOLDIER_TYPES[type].hp; m.hpMax = m.hp;
+  try{ m.gear = addSoldierGear(m.group, type); }catch(e){ m.gear = {}; }
+  m.group.userData.tags = ['NPJ','gatito','alien','soldado', type, 'hostil'];
+  return m;
 }
 
 // ================= GRANADAS (v2.0): 5 TIPOS =================
@@ -10554,7 +11206,11 @@ let _creatureKiller = null, _creatureVictim = null;
 function byCreature(att, victim, fn){
   const pk = _creatureKiller, pv = _creatureVictim;
   if(att && !att.tamed && !att.pet){ _creatureKiller = att; _creatureVictim = victim || null; }
-  try{ return fn(); } finally { _creatureKiller = pk; _creatureVictim = pv; }
+  try{ return fn(); } finally {
+    // (v2.0) si la ha matado una criatura que no es tu mascota, tampoco hay EXPERIENCIA (ni orbes)
+    if(victim && typeof victim === 'object' && victim.dead && att && !att.tamed && !att.pet) victim._noXp = true;
+    _creatureKiller = pk; _creatureVictim = pv;
+  }
 }
 function installCreatureKillRewards(){
   const _px = addPx, _coins = addCoins, _ach = achieve, _inv = addItemToInventory;
@@ -10660,7 +11316,7 @@ function angerGiantCrabsNear(x, z, who){
   }
 }
 // una serpiente se come al bebé (sin recompensa; enfada a los gigantes cercanos)
-function eatBabyCrab(c, bySnake){ if(c.dead) return; angerGiantCrabsNear(c.x, c.z, bySnake||'player'); c.dead=true; c.deathTimer=0.4; }
+function eatBabyCrab(c, bySnake){ if(c.dead) return; angerGiantCrabsNear(c.x, c.z, bySnake||'player'); c.dead=true; c.deathTimer=0.4; if(bySnake) c._noXp = true; } // (v2.0) se la come una serpiente: sin PX para ti
 
 function removeBabyCrab(i){
   const c = babyCrabs[i]; if(!c) return;
@@ -10787,7 +11443,7 @@ function applyDamageToBabyCrab(c, dmg){
   c.hp -= dmg;
   if(c.hp<=0) killBabyCrab(c, true);
 }
-function killBabyCrab(c, reward){ if(c.dead) return; c.dead=true; c.deathTimer=0.4; if(reward) addPx(PX_PER_BABYCRAB); } // no suelta nada salvo XP
+function killBabyCrab(c, reward){ if(c.dead) return; c.dead=true; if(!reward) c._noXp = true; c.deathTimer=0.4; if(reward) addPx(PX_PER_BABYCRAB); } // no suelta nada salvo XP
 function applyDamageToGiantCrab(c, dmg){
   c.state='hostile'; c.target='player'; c.targetSnake=null; c.calmTimer=10; // se defiende de ti
   let base=dmg;
@@ -10873,12 +11529,13 @@ function buildInfernalCrab(x, z){
   [-0.12,0.12].forEach(dx=>{ const eye=new THREE.Mesh(new THREE.SphereGeometry(0.05,6,6), dark); eye.position.set(dx,0.64,0.33); eye.userData.crabEye = true; g.add(eye); });
   // patas
   [-1,1].forEach(s=>{ for(let k=0;k<3;k++){ const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.42,5), rust); leg.position.set(s*0.52,0.16,-0.2+k*0.2); leg.rotation.z=s*1.0; g.add(leg);} });
+  const fiddler = attachFiddler(g);    // (v2.1) el CANGREJITO VIOLINISTA, de pie en su lomo
   g.scale.setScalar(1.7);              // tamaño de boss
   g.position.set(x,0,z);
   g.userData.tags = ['NPJ','boss','cangrejo','infernal','hostil'];
   const crab = { group:g, claws, jewel, jewelGlow, x, z, y:0, yaw:Math.random()*Math.PI*2,
     hp:INFERNAL_HP, hpMax:INFERNAL_HP, dead:false, deathTimer:0,
-    fireCd:1.2, meleeCd:0, walkPhase:0, pulse:0, chunkKey:_spawnChunkKey };
+    fireCd:1.2, meleeCd:0, walkPhase:0, pulse:0, chunkKey:_spawnChunkKey, fiddler };
   const obst = { x, z, r:1.1, kind:'cangrejoinfernal', chunkKey:_spawnChunkKey };
   crab.obst = obst; obstacles.push(obst);
   infernalCrabs.push(crab);
@@ -10946,6 +11603,7 @@ function updateInfernalCrabs(dt){
     // MODO FURIA: al bajar de la mitad de la vida se vuelve más rápido y agresivo
     if(!c.enraged && c.hp <= c.hpMax*0.5){ enrageInfernalCrab(c); }
     c.pulse += dt*(c.enraged?8:4);
+    try{ animateFiddler(c.fiddler, dt, c.enraged); }catch(e){}   // (v2.1) toca el violín
     if(c.jewelGlow){ const sc=1+Math.sin(c.pulse)*(c.enraged?0.28:0.12); c.jewelGlow.scale.setScalar(sc); }
     if(c.aura){ c.aura.scale.setScalar(1+Math.sin(c.pulse*1.3)*0.14); c.aura.rotation.y += dt*1.5; }
     const spd    = c.enraged ? INFERNAL_SPEED*1.55 : INFERNAL_SPEED;
@@ -13513,6 +14171,7 @@ function applyDamageToTanuki(t, baseDamage){
   if(t.hp <= 0) killTanuki(t);
 }
 function killTanuki(t, rewardPlayer){
+  if(rewardPlayer === false && !t.dead) t._noXp = true;   // (v2.0) lo ha matado otra criatura: sin PX ni orbes
   if(t.dead) return;
   if(rewardPlayer === undefined) rewardPlayer = true;
   t.dead = true;
@@ -14076,7 +14735,7 @@ const TANUKI_QA = [
   { t:'mineria', k:['lento','lentitud','velocidad','rapido','despacio'], a:'La lentitud al minar depende del material del pico: el de madera es el más lento y el de adamantina el más veloz. ¡Mejora tus herramientas con lingotes!' },
   { t:'mineria', k:['cavar','pala','tierra','excavar'], a:'La tierra y la arena se cavan A PUÑO (ya no hay pala): con la MANO VACÍA, golpea el suelo (clic izquierdo). El bloque de suelo que vas a cavar se marca con un recuadro. Cuando llegas a la piedra, el resto es trabajo del PICO (que también cava la capa de tierra): con él en la mano se marca lo que picarías, sea tierra, piedra o mena (también bajo tierra). Y con algo COLOCABLE en la mano, una caja verde te enseña dónde irá (roja si no cabe).' },
   { t:'combate', k:['durabilidad','desgaste','romper','se rompe','roto','gastar','barra de desgaste','reparar'], a:'🔧 DURABILIDAD (v1.1): las armas, herramientas y armaduras se GASTAN. El arma, con cada golpe que acierta, cada roca que picas, cada flecha que disparas y cada golpe que paras; la armadura, con cada golpe que recibes; el escudo, cada vez que bloquea. Se ve una barrita bajo el objeto (verde → amarilla → roja) y te aviso cuando está a punto de romperse. Duran (en golpes): madera 60, oro 90, plata 140, electro 160, hierro 220, acero 320, diamante 520, adamantina 800. Armaduras: cuero 70, escamas 120, hierro 220…' },
-  { t:'combate', k:['px','experiencia','xp','orbes','orbe','puntos de experiencia'], a:'✨ TODAS las criaturas sueltan PX al caer: salen ORBES verdes que vuelan hasta ti. Las que antes no daban nada (tanukis, caballos, cangrejos…) ahora dan un mínimo. Tus mascotas no.' },
+  { t:'combate', k:['px','experiencia','xp','orbes','orbe','puntos de experiencia'], a:'✨ TODAS las criaturas sueltan PX al caer: salen ORBES verdes que vuelan hasta ti. Las que antes no daban nada (tanukis, caballos, cangrejos…) ahora dan un mínimo. Tus mascotas no. Y si la mata OTRA CRIATURA que no sea tu mascota (un lobo salvaje, un oni, una serpiente…), la experiencia NO es tuya: ni PX ni orbes.' },
   { t:'fauna', k:['disfraz oni','disfraces','oni disfrazado','conejo con patas','glitch','cambiaformas','como reconocer un oni'], a:'👹 Los ONI GANAN EXPERIENCIA a la vez que tú, y sus disfraces mejoran: de NOVATOS sus disfraces FALLAN (colores raros, cuernos que asoman, ojos rojos, y a ratos parpadean y se les ve); con algo de PRÁCTICA ya imitan a un conejo, un tanuki o un mono, pero con detalles raros (el «conejo» no tiene patas, el «mono» anda por el suelo en vez de colgar de una liana); y de EXPERTOS la imitación es PERFECTA: el conejo tiene sus patas y da saltitos, el mono se balancea en su liana y el tanuki es idéntico. Su experiencia sigue la tuya: jefes vencidos y logros. Truco: fíjate en los detalles… o ponte la cabeza de oni.' },
   { t:'mundo', k:['azada','labrar','tierra labrada','arar','surcos','mejorar cultivo','mas cosecha','más cosecha'], a:'🌱 La AZADA LABRA la tierra: con ella en la mano, USAR apuntando a la tierra (o a lo ya plantado). La de madera labra 1 casilla; las de metal o gema, 3×3 de golpe. Lo plantado en tierra labrada crece un 50 % más rápido (y regado, el TRIPLE) y da 1 más al cosechar (trigo o patatas). Se nota por los surcos oscuros.' },
   { t:'crafteo', k:['puerta','puertas','puerta de madera','abrir puerta','cerrar puerta'], a:'🚪 PUERTA DE MADERA: 6 tablones. Mide 2 bloques de alto y se coloca de cara a ti. USAR la ABRE o la CIERRA (se oye y se ve girar). Cerrada no deja pasar a nadie, ni a las criaturas; abierta, sí. Se mina con el pico.' },
@@ -14108,6 +14767,11 @@ const TANUKI_QA = [
   { t:'mundo', k:['luna','lunar','fase'], a:'La luna pasa por fases a lo largo de varios ciclos; puedes verlas en la ventana de la tecla T.' },
   { t:'fauna', k:['conejo'], a:'Los conejos son inofensivos y sueltan piel, carne y a veces una pata de la suerte. Las serpientes se los comen.' },
   { t:'fauna', k:['serpiente'], a:'Las serpientes son más duras que un conejo y cazan conejos… y quieren comerse a los cangrejos bebé. Cuidado con ellas.' },
+  { t:'combate', k:['soldado','soldados','soldado gatuno','gatito hostil','gatitos hostiles','choque','francotirador','sniper','rifle','pistola','garra laser','garra láser','laser rojo','láser rojo'], a:'🐱🔫 Los gatitos HOSTILES de las naves son SOLDADOS de tres clases. NORMAL (casco verde, RIFLE): te persigue por el laberinto, se planta a unos 6 m y dispara (2 de daño). DE CHOQUE (armadura roja, GARRA LÁSER + PISTOLA): carga a por ti, te araña de cerca (2) y te dispara a media distancia (1); aguanta más (3 de vida). FRANCOTIRADOR (capucha gris, visor verde, RIFLE largo con mira): no se mueve de su puesto; cuando te ve, te APUNTA con un LÁSER ROJO durante un segundo y pico y dispara muy fuerte (4) desde muy lejos. Si ves el láser, ¡ponte detrás de una pared! Las paredes de la nave paran todos los disparos. Cualquiera puede llevar granadas.' },
+  { t:'mundo', k:['torre','torre de lord umbra','foso','foso de lava','puente levadizo','puente','explota','explosion','explosión','20 segundos','cuenta atras','cuenta atrás'], a:'🏰 LA TORRE DE LORD UMBRA: al poner la Puerta misteriosa apareces ante ella, al otro lado de un FOSO DE LAVA (si caes, te quema mucho: mantén Espacio para subir y nada hasta el borde). Cruza el PUENTE LEVADIZO y entra: en cuanto pisas dentro, el puente DESAPARECE a tu espalda y sale la guardia de Onis Sombríos; después, Lord Umbra. Al vencerlo, el puente vuelve y empieza una cuenta atrás: la torre EXPLOTA en 20 SEGUNDOS. ¡Corre hasta el vórtice de regreso, que está fuera, donde llegaste! Si te pilla dentro, el estallido te hace muchísimo daño.' },
+  { t:'combate', k:['musica','música','banda sonora','canciones','cancion','canción','piratas','marcha','violin','violín','organo','órgano','miaus'], a:'🎵 Cada JEFE tiene su banda sonora (compuesta para Nexoria): el REY DRAGÓN, una aventura PIRATA a galope; el MIAURISCAL, una MARCHA IMPERIAL… cantada con MIAUS; el CANGREJO INFERNAL, un VIOLÍN endiablado; el REY MONO, marimba y bongós de la selva; LORD UMBRA, órgano oscuro y coro (y una ALARMA si su torre va a estallar); y OSEN POLAREN, su canción folclórica. Se acelera cuando se enfurecen. El Bandido Cactus no tiene: él prefiere el silencio del desierto.' },
+  { t:'fauna', k:['violinista','cangrejito','cangrejito violinista','mini cangrejo','pajarita'], a:'🎻 Sobre el lomo del CANGREJO INFERNAL va de pie un CANGREJITO VIOLINISTA con pajarita: él es quien toca la música endiablada del combate, y mueve el arco al ritmo. No se le puede atacar. Si vences al cangrejo, se queda en su cuerpo, cabizbajo y con el violín bajado.' },
+  { t:'mundo', k:['fortaleza','salas','sala','vestibulo','vestíbulo','fortaleza oni','cofre fortaleza'], a:'Las FORTALEZAS ONI van por SALAS: una escalera baja desde la entrada hasta un VESTÍBULO central, y de él salen puertas (huecos en el muro) a cuatro salas, una por esquina, separadas por tabiques; a veces hay otra puerta entre dos salas vecinas. Los 3-10 onis están REPARTIDOS por las salas (nunca todos en la misma) y rondan dentro de la suya, así que puedes limpiarla sala a sala. Los cofres de botín están cada uno en una sala distinta.' },
   { t:'combate', k:['oni','fortaleza','mascara'], a:'Los onis patrullan las fortalezas subterráneas (se abren al picar una estructura). Con la Máscara de oni te confunden con uno… hasta que atacas. La red solo los retiene 5 segundos.' },
   { t:'combate', k:['bandido','bandidos','ladron','noche peligro','me atacan de noche','salteador'], a:'¡Ah, los bandidos! Salen de NOCHE y van armados con katanas o hachas de acero para abajo (madera, plata, electro, oro, hierro o acero), y 1 de cada 4 lleva ARCO: se queda a distancia y te dispara flechas (muévete de lado para esquivarlas; las paredes las paran). Te persiguen a ti, atacan a los onis e intimidan a los tanukis (los hacen huir); y si pillan un caballo libre, ¡se montan y van más rápido! Al matarlos SUELTAN su arma: buena forma de conseguir una gratis. Al amanecer se retiran. Eso sí: en LUNA LLENA no salen bandidos, sino hombres lobo.' },
   { t:'combate', k:['hombre lobo','hombres lobo','lobo','licantropo','luna llena','werewolf'], a:'En las noches de LUNA LLENA, los bandidos se transforman en hombres lobo: atacan a TODOS los seres (a ti, onis, tanukis, conejos, caballos… a cualquiera) y reducen en 2 todo el daño que reciben, salvo el de armas de PLATA (el electro también vale). Fórjate una katana o un hacha de plata para cazarlos.' },
@@ -14182,7 +14846,7 @@ const TANUKI_QA = [
   { t:'crafteo', k:['tomo','tomo de conocimiento','enciclopedia','entradas','conocimiento'], a:'Solo el TANUKI ERUDITO vende el TOMO DE CONOCIMIENTO. Llévalo en la mano y púlsalo (usar): puedes preguntarle y te responde con ENTRADAS, cada una sobre un objeto, criatura o lugar. Eso sí, no sabe nada de la Gema del Miauriscal ni de personas.' },
   { t:'mundo', k:['multijugador','multi','online','amigos','jugar con','conectar','codigo','código','partida'], a:'¡MULTIJUGADOR! Pulsa M para abrir el panel. El ANFITRIÓN crea la partida y comparte su CÓDIGO; cada invitado lo pega, genera una RESPUESTA y se la devuelve, y el anfitrión la pega en «Conectar invitado». Pueden unirse VARIOS (un código por invitado). Veis moveros, chateáis, y los bloques que coloca o mina cada uno, los HOYOS que cava (con sus cámaras, ríos, lava y fortalezas oni, idénticos para todos) y las rocas o muros que derriba aparecen para todos: es el mismo mundo, y quien llega tarde lo recibe tal cual. Si alguien cae, su personaje DESAPARECE en una nube de humo hasta que reaparece. Las CRIATURAS y los BOSSES son los mismos para todos: los lleva el anfitrión, persiguen al jugador que tengan más cerca y podéis luchar juntos contra ellos (el botín es de quien golpea). Se ve el personaje de cada uno, con su armadura y lo que lleva en cada mano. Los tanukis y caballos son de cada jugador. No hace falta servidor, pero alguna red muy cerrada puede bloquear la conexión. Desde la página web del juego se juega por la SALA: el anfitrión pulsa «Crear partida» y los demás la eligen en «Partidas abiertas» o escriben su código; funciona también con tu misma cuenta en otra pestaña u otro aparato (deja la pestaña del anfitrión abierta). Si dice «No responde nadie», comprueba que el código es el de la partida abierta ahora mismo.' },
   { t:'combate', k:['pvp','atacar jugador','pegar a','pelear entre','luchar contra','duelo','golpear a mi amigo','jugador contra jugador'], a:'En multijugador os podéis ATACAR ENTRE VOSOTROS: apunta a otro jugador y golpéale con tu arma, o lánzale shurikens y flechas. El daño pasa por su armadura, igual que el de una criatura, y el golpe lo empuja un poco. Si lo derrotas, se anuncia en el chat. ¡Ojo al luchar juntos contra un boss, que también podéis daros sin querer!' },
-  { t:'crafteo', k:['tableta','tres gemas','gemas de boss','puerta misteriosa','vortice','vórtice','encajar gemas','portal','dimension','dimensión'], a:'La TABLETA del Rey Mono tiene tres huecos. Lleva la tableta en una mano y una GEMA DE BOSS en la otra (Gema del Miauriscal, Gema infernal o Perla del Rey Dragón) y pulsa usar para encajarla. Al poner las tres, un RESPLANDOR ciega Nexoria y la tableta se vuelve una PUERTA MISTERIOSA. Colócala, ábrela (usar) y aparece un VÓRTICE AZUL: atraviésalo para cruzar a otra dimensión; un vórtice de regreso te trae de vuelta.' },
+  { t:'crafteo', k:['tableta','tres gemas','gemas de boss','puerta misteriosa','vortice','vórtice','encajar gemas','portal','dimension','dimensión'], a:'La TABLETA del Rey Mono tiene tres huecos. Lleva la tableta en una mano y una GEMA DE BOSS en la otra (Gema del Miauriscal, Gema infernal o Perla del Rey Dragón) y pulsa usar para encajarla. Al poner las tres, un RESPLANDOR ciega Nexoria y la tableta se vuelve una PUERTA MISTERIOSA. En cuanto la COLOCAS se abre su VÓRTICE AZUL y te lleva a otra dimensión: apareces FRENTE A LA TORRE DE LORD UMBRA. Un vórtice de regreso, a tu espalda, te trae de vuelta.' },
   { t:'crafteo', k:['concha infernal','cangrejo infernal','caparazon infernal','caparazón infernal','cañones','canones'], a:'Con 1 CONCHA DE CANGREJO y 4 de CHATARRA fabricas una CONCHA DE CANGREJO INFERNAL: un caparazón ennegrecido lleno de cañones y brasas. ¡Al colocarla parece tener cañones y todo! Y ojo: si una CRÍA DE CANGREJO entra en ella, se transforma en el CANGREJO INFERNAL, un boss con joya en la frente que dispara y suelta una gema misteriosa.' },
   { t:'crafteo', k:['armadura','armaduras','casco','torso','brazos','piernas','botas','cuero','escamas','proteccion','protección','defensa','blindaje'], a:'La ARMADURA se crea por MATERIAL, de peor a mejor: CUERO (piel de conejo/caballo), ESCAMAS (piel de serpiente) y después los metales —plata, electro, oro, hierro, acero, diamante, adamantina— cada uno con su nombre. Cada material tiene sus cinco piezas. Ahora protege por PORCENTAJE y se suman, hasta un 80%. Y las piezas más caras protegen más: la PECHERA es la que más reduce, luego piernas y casco, y las BOTAS y los GUANTELETES, lo que menos. El material pone el % base (2% cuero, 4% escamas… 13% adamantina). ¡Cuantas más y mejores piezas, menos daño te entra!' },
   { t:'crafteo', k:['cerrar','cerrar ventana','salir del panel','escribir','leer','anotar','pluma'], a:'Para LEER un libro o pergamino, llévalo en la mano y pulsa usar; para ESCRIBIR, ten una PLUMA en una mano y el libro o pergamino en la otra. Las ventanas de lectura, escritura y del tomo se cierran con el botón ✕ de la esquina, con el botón Cerrar/Cancelar, pulsando el fondo oscuro o con la tecla Escape. ¡Ahora la letra se ve bien grande y oscura sobre el pergamino!' },
@@ -14253,7 +14917,7 @@ const TOME_ENTRIES = [
   { name:'Gema', type:'objeto', k:['gema','gemas','esmeralda','rubi','zafiro','amatista','diamante'], a:'Las gemas (esmeralda, rubí, zafiro, amatista, diamante) se funden y muelen en polvo para encantamientos y habilidades.' },
   { name:'Pergamino de habilidad', type:'objeto', k:['pergamino de habilidad','habilidad'], a:'Pergamino + 4 de polvo de gema. Al usarlo añade una habilidad a tu árbol, que compras con PX.' },
   { name:'Tableta misteriosa', type:'objeto', k:['tableta','tablet','tres gemas','huecos'], a:'La suelta el Rey Mono. Tiene tres huecos para las tres gemas de boss (Gema del Miauriscal, Gema infernal y Perla del Rey Dragón). Lleva la tableta en una mano y una de esas gemas en la otra, y pulsa usar para encajarla. Al completar las tres… ocurre algo.' },
-  { name:'Puerta misteriosa', type:'objeto', k:['puerta','puerta misteriosa','vortice','vórtice','portal'], a:'Nace al completar la tableta con las tres gemas. Es colocable: ponla (p. ej. en un muro) y, apuntándola, pulsa usar para abrirla. Surge un VÓRTICE AZUL; si lo atraviesas, cruzas a otra dimensión (otro vórtice te devuelve).' },
+  { name:'Puerta misteriosa', type:'objeto', k:['puerta','puerta misteriosa','vortice','vórtice','portal'], a:'Nace al completar la tableta con las tres gemas. Es colocable: al PONERLA se abre un VÓRTICE AZUL que te lleva a otra dimensión, frente a la TORRE DE LORD UMBRA (un vórtice a tu espalda te devuelve). Si ya está puesta, apúntala y pulsa usar para volver a abrirla.' },
   { name:'Concha de cangrejo infernal', type:'objeto', k:['concha infernal','cangrejo infernal','caparazon infernal','caparazón infernal','cañones','canones','infernal'], a:'Se fabrica con 1 concha de cangrejo + 4 de chatarra. Es un caparazón ennegrecido, erizado de cañones de acero con la boca al rojo y con brasas entre las juntas. Al colocarlo parece una pequeña fortaleza con cañones.' },
   { name:'Armadura', type:'objeto', k:['armadura','armaduras','casco','torso','brazos','piernas','botas','cuero','escamas','proteccion','protección','defensa'], a:'Se fabrica por MATERIAL, de peor a mejor: cuero (piel de conejo/caballo), escamas (piel de serpiente), y luego los metales —plata, electro, oro, hierro, acero, diamante, adamantina— cada uno con su nombre. Cada material tiene sus 5 piezas (casco, torso, brazos, piernas, botas). PROTEGE POR PORCENTAJE y se suman las piezas (hasta un 80%). Además, las piezas que más cuestan protegen más: la PECHERA (torso) es la que más reduce, luego las piernas y el casco, y las BOTAS y los GUANTELETES (brazos) son las que menos. El material manda el % base (2% cuero … 13% adamantina). La máscara de oni va en el casco pero no protege.' },
   // --- CRIATURAS ---
@@ -14274,7 +14938,7 @@ const TOME_ENTRIES = [
   { name:'Caballero draconiano', type:'criatura', k:['draconiano','draconianos','caballero draconiano','esbirro','esbirros','oleada'], a:'Esbirros del Rey Dragón: guerreros dragón con lanza. Vienen en tres oleadas (cada vez más) antes del boss. Hostiles y rápidos, atacan cuerpo a cuerpo.' },
   { name:'Rey Mono', type:'criatura', k:['rey mono','mono rey','boss mono','corona de platanos','corona de plátanos','garrote','arco platanero','piramide','pirámide'], a:'El último gran BOSS: reina en la CÁMARA del interior de una PIRÁMIDE AZTECA de la selva (entrada por el lado sur), con una CORONA DE PLÁTANOS. Lo guardan sus guerreros-mono con lanzas, que llegan en tres oleadas. Pelea con GARROTE (de cerca) y ARCO PLATANERO (lanza plátanos a distancia). NO entra en furia: cuando le queda el 20% de vida o menos, trata de HUIR, pero no cabe por el pasillo de la pirámide. Al caer deja una TABLETA misteriosa con tres huecos, justo para las tres gemas de boss: la Gema del Miauriscal, la Gema infernal y la Perla del Rey Dragón. (Atajo: pulsa T para ir a la pirámide o al palacio.)' },
   { name:'Guerrero-mono', type:'criatura', k:['guerrero mono','guerrero-mono','guerreros mono','mono con lanza','lanza'], a:'Guardianes del Rey Mono: monos guerreros con lanza. Llegan en tres oleadas (cada vez más) antes de que baje el rey. Hostiles, atacan cuerpo a cuerpo.' },
-  { name:'Lord Umbra', type:'criatura', k:['lord umbra','umbra','jefe final','lord oscuro','lord de los onis','final','tornajudo','katana de fuego','llamas umbrias','llamas umbrías'], a:'EL JEFE FINAL DEL JUEGO: Lord Umbra, el Lord Oscuro de los Onis, te espera en el trono del TEMPLO UMBRÍO (al cruzar la puerta misteriosa). Primero manda a su guardia, los Onis Sombríos, en tres oleadas; luego lucha él. Pelea con su KATANA DE FUEGO SOMBRÍO (tajos), lanza LLAMAS UMBRÍAS (ráfagas de proyectiles), ejecuta el TORNAJUDO (giro que daña alrededor) y se teletransporta para reposicionarse. Al 40% de vida se vuelve más feroz. Derrotarlo es GANAR el juego, y debes TOMAR UNA DECISIÓN: te llevas la KATANA DE LORD UMBRA (arma, 12 de daño) O el YELMO DE LORD UMBRA (casco, reduce un 18%). Ambos controlan la energía oscura y superan a la adamantina; solo puedes elegir uno.' },
+  { name:'Lord Umbra', type:'criatura', k:['lord umbra','umbra','jefe final','lord oscuro','lord de los onis','final','tornajudo','katana de fuego','llamas umbrias','llamas umbrías'], a:'EL JEFE FINAL DEL JUEGO: Lord Umbra, el Lord Oscuro de los Onis, te espera en el salón del trono de su TORRE, rodeada por un FOSO DE LAVA (al poner la puerta misteriosa apareces ante ella). Al entrar, el puente levadizo desaparece: no hay vuelta atrás. Primero manda a su guardia, los Onis Sombríos, en tres oleadas; luego lucha él. Pelea con su KATANA DE FUEGO SOMBRÍO (tajos), lanza LLAMAS UMBRÍAS (ráfagas de proyectiles), ejecuta el TORNAJUDO (giro que daña alrededor) y se teletransporta para reposicionarse. Al 40% de vida se vuelve más feroz. Derrotarlo es GANAR el juego… pero su torre EXPLOTA 20 segundos después: el puente vuelve, ¡corre al vórtice de regreso! Y debes TOMAR UNA DECISIÓN: te llevas la KATANA DE LORD UMBRA (arma, 12 de daño) O el YELMO DE LORD UMBRA (casco, reduce un 18%). Ambos controlan la energía oscura y superan a la adamantina; solo puedes elegir uno.' },
   { name:'Oni Sombrío', type:'criatura', k:['oni sombrio','oni sombrío','onis sombrios','onis sombríos','guardia','guardia personal','sombrio'], a:'La guardia personal de Lord Umbra: antiguos onis de sombra con garrote y ojos violetas. Llegan en tres oleadas antes del jefe final. Resistentes y hostiles, atacan cuerpo a cuerpo.' },
   { name:'Caballo', type:'criatura', k:['caballo','caballos','corcel','montura','montar','equino'], a:'Animal manso de la pradera. Si lleva silla de montar, acércate y pulsa R para montarlo y desplazarte más rápido.' },
   // --- LUGARES ---
@@ -14306,6 +14970,10 @@ const TOME_ENTRIES = [
   { name:'Ushanka de Osen', type:'objeto', k:['ushanka','gorro','gorro de piel','orejeras','frio','frío'], a:'Gorro ruso de piel con orejeras, botín de Osen Polaren el oso polar. Va en la casilla del CASCO: protege un 8% y, sobre todo, te hace INMUNE al choque de frío del agua ártica.' },
   { name:'Tanuki espacial', type:'criatura', k:['tanuki espacial','tanukis espaciales','tanuki astronauta','astronauta','espacio'], a:'Tanukis de verdad que flotan en el ESPACIO: misma cara, panza y cola, pero con CASCO DE ASTRONAUTA (burbuja de cristal con antena) y UNIFORME DE COLORES con mochila de oxígeno. Funcionan como los de tierra: tienen profesión, comercian, charlan y hablan. Acércate a su altura para comerciar.' },
   { name:'Humanoides que recogen', type:'criatura', k:['recogen objetos','humanoides','roban','arma','armadura'], a:'Oni, bandidos, hombres lobo, tengus, redcaps, draconianos y guerreros mono recogen los objetos que flotan (los tanukis no). Cambian su arma por la que cogen (y pegan con su fuerza), se ponen la armadura (aguantan más) y lo sueltan todo al morir.' },
+  { name:'Fortaleza Oni', type:'lugar', k:['fortaleza','fortaleza oni','salas','vestibulo','vestíbulo','estructura'], a:'Estructura subterránea que aparece al picar un bloque de ESTRUCTURA. Está hecha de piedra o roca volcánica y va por SALAS: una escalera de escalones de 1 bloque baja hasta un vestíbulo central con puertas a cuatro salas (una por esquina) separadas por muros. Los onis se reparten por las salas y los 1-3 cofres de botín (armas, armaduras y objetos de valor) están en salas distintas.' },
+  { name:'Torre de Lord Umbra', type:'lugar', k:['torre','torre de lord umbra','foso de lava','puente levadizo'], a:'La guarida de Lord Umbra, en otra dimensión: una torre negra redonda con tejado de aguja y un ojo morado, rodeada por un FOSO DE LAVA. Apareces ante ella al poner la Puerta misteriosa. El puente levadizo desaparece cuando entras y solo vuelve al vencer a Lord Umbra: entonces la torre explota en 20 segundos.' },
+  { name:'Cangrejito violinista', type:'criatura', k:['violinista','cangrejito','cangrejito violinista'], a:'Mini cangrejo con pajarita que toca el violín de pie sobre el Cangrejo infernal: suya es la música endiablada del combate. Cuando cae el jefe, se queda cabizbajo sobre su cuerpo.' },
+  { name:'Soldados gatunos', type:'criatura', k:['soldado','soldados gatunos','choque','francotirador','sniper'], a:'Tripulación hostil de las naves gatunas, en tres clases: el soldado NORMAL (rifle; dispara a media distancia), el de CHOQUE (garra láser y pistola; carga cuerpo a cuerpo, 3 de vida) y el FRANCOTIRADOR (rifle largo con mira; quieto en su puesto, te apunta con un láser rojo y dispara fuerte desde lejos). Te esperan dentro de sus naves y pueden llevar granadas.' },
   { name:'Barca', type:'objeto', k:['barca','barcas','bote','remar','babor','estribor'], a:'6 tablones = barca de 1 plaza; dos barcas de N plazas = una de N+1 (hasta 4). Se bota en el agua y se rema: en las de varias plazas cada remero lleva su banda, y solo remando a la vez se va recto. Se recoge vacía con el hacha.' },
   { name:'Tablón bendito', type:'objeto', k:['tablon bendito','tablón bendito','palo bendito','palos benditos'], a:'Tablón hecho a 12 bloques o menos de una pirámide. Sirve como un tablón normal, pero al convertirlo en palos solo da palos benditos (para el bastón bo).' },
   { name:'Pólvora', type:'objeto', k:['polvora','pólvora'], a:'1 azufre + 1 carbón. Un polvito que se espolvorea en cualquier cara de un bloque o del suelo: con fuego hace un pop pequeño y enciende la pólvora pegada (mechas). 1 pólvora = 1 bomba de humo; 4 pólvora + 4 arena = 1 TNT.' },
@@ -16015,6 +16683,9 @@ function installCreatureReactions(){
   const wrapR = (orig, modeOf) => function(c, dmg){
     const wasDead = !!(c && c.dead), h0 = c ? c.hp : 0;
     const r = orig.apply(this, arguments);
+    try{ // (v2.0) muerta a manos de otra criatura (no tu mascota ni otro jugador): sin experiencia para ti
+      if(c && !wasDead && c.dead && _reactAttacker && typeof _reactAttacker === 'object' && !_reactAttacker.tamed && !_reactAttacker.pet && _reactAttacker !== _mpCurTarget) c._noXp = true;
+    }catch(e){}
     try{ if(c && !wasDead && !c.dead && _reactSkip === 0 && ((dmg||0) > 0 || c.hp < h0)) provokeCreature(c, modeOf(c), _reactCurrentAggressor()); }catch(e){}
     return r;
   };
@@ -17480,6 +18151,10 @@ function placeBlock(itemId){
     grounded = true; jumpsUsed = 0;
   }
   if(placed){ playPlace(); mpSendBlock('place', t.gi, t.gj, placeId, t.k); } // "poc" + avisar a los demás
+  if(placed && itemId === 'puertamisteriosa'){ // (v2.1) al PONER la puerta se abre y te lleva ante la torre de Lord Umbra
+    const rec = placedStacks.get(blockKey(t.gi, t.gj, t.k));
+    try{ if(rec && !inVortexRealm && !inSpace){ openMysteryDoor(rec); if(rec._vortex){ rec._vortex.used = true; passThroughVortex(rec._vortex); } } }catch(e){}
+  }
   if(placed && itemId === 'cama') setBedPoint(placedStacks.get(blockKey(t.gi, t.gj, t.k))); // tu punto de reaparición
   if(placed && itemId === 'puerta'){ // la puerta se coloca DE CARA a ti
     const rec = placedStacks.get(blockKey(t.gi, t.gj, t.k));
@@ -17995,7 +18670,7 @@ function spawnReturnVortex(){
   const g=new THREE.Group();
   const core=new THREE.Mesh(new THREE.CircleGeometry(0.8,24), new THREE.MeshBasicMaterial({ color:0x1a4aff, transparent:true, opacity:0.8, side:THREE.DoubleSide })); g.add(core);
   for(let k=0;k<3;k++){ const ring=new THREE.Mesh(new THREE.TorusGeometry(0.6+k*0.2,0.06,8,24), new THREE.MeshBasicMaterial({ color:(k%2)?0x6fcaff:0x2a6aff, transparent:true, opacity:0.85 })); g.add(ring); }
-  const x=REALM_ORIGIN.x, y=REALM_ORIGIN.y, z=REALM_ORIGIN.z - 4;
+  const x=REALM_ORIGIN.x, y=REALM_ORIGIN.y, z=REALM_ORIGIN.z + UT_ARRIVE_Z + 5; // (v2.1) fuera, a tu espalda al llegar
   g.position.set(x,y,z); if(scene) scene.add(g);
   mysteryVortices.push({ mesh:g, x, y, z, data:null, used:false, spin:0, ret:true });
 }
@@ -18009,15 +18684,18 @@ function enterVortexRealm(){
   if(camera){ camera.far=3000; camera.updateProjectionMatrix(); }
   if(lights){ if(lights.ambient) lights.ambient.intensity=0.72; if(lights.key) lights.key.intensity=0.8; if(lights.hemi) lights.hemi.intensity=0.30; if(lights.sun) lights.sun.visible=false; if(lights.moon) lights.moon.visible=false; }
   realmField = makeRealmField(); scene.add(realmField); starfield = realmField; // updateStarfield lo gira
-  buildTempleUmbrio();                 // el TEMPLO UMBRÍO (suelo, pilares, braseros, trono)
-  playerRig.position.set(REALM_ORIGIN.x, REALM_FLOOR_Y + 2, REALM_ORIGIN.z + 16); // en la entrada, mirando al trono
+  resetUmbraTower();
+  buildTempleUmbrio();                 // la TORRE DE LORD UMBRA (foso, puente, muralla) con el salón del trono dentro
+  playerRig.position.set(REALM_ORIGIN.x, REALM_FLOOR_Y + 2, REALM_ORIGIN.z + UT_ARRIVE_Z); // (v2.1) FRENTE A LA TORRE, al otro lado del foso
+  theta = Math.PI;                     // mirándola
   velocityY=0; grounded=false; jumpsUsed=0; swingState='none'; clingLiana=null;
   spawnReturnVortex();
-  try{ showActionNote('🏯 TEMPLO UMBRÍO. Al fondo, en su trono, LORD UMBRA te espera con su guardia…'); }catch(e){}
-  startUmbraFight();                   // guardia de Onis Sombríos → Lord Umbra
+  try{ showActionNote('🏰 La TORRE DE LORD UMBRA se alza ante ti, rodeada por un FOSO DE LAVA. Cruza el puente levadizo… si te atreves.'); }catch(e){}
+  // (v2.1) la guardia y Lord Umbra te esperan DENTRO: la pelea empieza al entrar (updateUmbraTower)
 }
 function exitVortexRealm(){
   inVortexRealm = false;
+  resetUmbraTower();
   if(realmField){ try{ scene.remove(realmField); }catch(e){} realmField=null; starfield=null; }
   if(realmTemple){ try{ scene.remove(realmTemple); }catch(e){} realmTemple=null; }
   for(const o of shadowOnis){ try{ scene.remove(o.group); }catch(e){} } shadowOnis.length=0;
@@ -18051,10 +18729,8 @@ function buildTempleUmbrio(){
   const stoneD= new THREE.MeshToonMaterial({ color:0x15101f, gradientMap:toonGradient });
   const trim  = new THREE.MeshToonMaterial({ color:0x6a3aa0, gradientMap:toonGradient });
   const flameMat = new THREE.MeshBasicMaterial({ color:0x9a4aff });
-  // suelo (losas oscuras) 40×40
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(44, 1, 44), stoneD); floor.position.set(O.x, REALM_FLOOR_Y-0.5, O.z); floor.receiveShadow=true; g.add(floor);
-  // borde elevado
-  for(const [ox,oz,w,d] of [[0,-22,44,2],[0,22,44,2],[-22,0,2,44],[22,0,2,44]]){ const wall=new THREE.Mesh(new THREE.BoxGeometry(w,2.2,d), stone); wall.position.set(O.x+ox, REALM_FLOOR_Y+1.1, O.z+oz); g.add(wall); }
+  // (v2.1) el suelo, el foso de lava, la muralla y el puente son de la TORRE DE LORD UMBRA
+  buildUmbraTower(g);
   // pilares con brasero de fuego sombrío
   for(const [ox,oz] of [[-15,-15],[15,-15],[-15,15],[15,15],[-15,0],[15,0]]){
     const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1,1.3,9,8), stone); col.position.set(O.x+ox, REALM_FLOOR_Y+4.5, O.z+oz); col.castShadow=true; g.add(col);
@@ -18209,6 +18885,7 @@ function killLordUmbra(k){
   blindNexoria(1.5);
   try{ showActionNote('🏆 ¡HAS DERROTADO A LORD UMBRA! Nexoria se salva. Eres leyenda.'); }catch(e){}
   umbraFight = null;
+  try{ startTowerCountdown(); }catch(e){}   // (v2.1) ¡la torre explotará en 20 s!
   openUmbraChoice();                 // elige tu recompensa: Katana o Yelmo
 }
 // Diálogo de recompensa del jefe final: Katana de Lord Umbra O Yelmo de Lord Umbra.
@@ -18340,6 +19017,8 @@ function updateRealmFrame(dt){
   animateHeldModel();
   try{ updateRegen(dt); }catch(e){}
   updateMysteryVortices(dt);
+  try{ updateUmbraTower(dt); }catch(e){}   // (v2.1) puente levadizo, cuenta atrás y explosión
+  if(inLavaNow) lavaBurn(dt*3);           // el foso de lava quema mucho
   updateUmbraFight(dt);
   mpRun(shadowOnis, ()=>updateShadowOnis(dt), {part:true}); // (invisible: te pierden)
   mpRun(lordUmbras, ()=>updateLordUmbras(dt), {part:true});
@@ -18352,6 +19031,7 @@ function updateRealmFrame(dt){
   updateStarfield(dt);
   updateToolHUD();
   updateBossBar();
+  try{ updateBossMusic(dt); }catch(e){}    // (v2.1) órgano de Lord Umbra / alarma de derrumbe
 }
 
 // Movimiento en el espacio: sin gravedad; Espacio sube, Shift baja, WASD horizontal.
@@ -18678,6 +19358,7 @@ function updateSpaceFrame(dt){
   try{ updateProvokedFx(dt); }catch(e){}       // sus «!» de susto si les pegas
   mpRun(alienMobs, ()=>updateAliens(dt), {part:true}); // (invisible: no te ven)
   updateBossSpeech(dt); // el Miauriscal te habla
+  try{ updateBossMusic(dt); }catch(e){}    // (v2.1) marcha imperial gatuna
   try{ updateAttackFx(dt); updateXpDrops(dt); }catch(e){} // (v1.1) tajos y orbes de PX también en el espacio
   updateBossBolts(dt);
   try{ updatePowder(dt); updateBoomFlashes(dt); updateDust(dt); }catch(e){} // (v1.2) la TNT y la pólvora también en el espacio
@@ -19110,72 +19791,111 @@ function fluidAt(x, z){
   return fluidCells.get(gi+','+gj) || null;
 }
 
-// ---- Estructura subterránea: FORTALEZA ONI ----
-// Un recinto cuadrado de PIEDRA normal o ROCA VOLCÁNICA con VARIAS PLANTAS en
-// terraza (niveles planos, más hondos hacia el centro) y una ESCALERA de
-// escalones de 1 bloque que las conecta. Muros en el perímetro y 3-10 onis que
-// patrullan por sus plantas. Se genera al minar 'estructura'.
+// ---- Estructura subterránea: FORTALEZA ONI (por SALAS) ----
+// Un recinto cuadrado de PIEDRA normal o ROCA VOLCÁNICA. Una ESCALERA de
+// escalones de 1 bloque baja desde la entrada hasta un VESTÍBULO central; de
+// él salen PUERTAS (huecos en el muro) a CUATRO SALAS, una por esquina,
+// separadas por tabiques. Algunos tabiques entre salas vecinas tienen otra
+// puerta. Los 3-10 onis se REPARTEN por las salas (nunca todos en la misma) y
+// los cofres de botín están en salas distintas. Se genera al minar 'estructura'.
 function buildOniFortress(cgi, cgj, depth){
   const mat = Math.random() < 0.5 ? 'piedra' : 'rocavolcanica'; // material de la fortaleza
-  const R = 4 + Math.floor(Math.random()*2);   // radio 4-5
-  const band = 2;                               // ancho (en celdas) de cada planta
-  const drop = 2;                               // bloques que baja cada planta
+  const R = 6;                                  // radio (13×13 celdas)
   const rimY = cellRimY(cgi, cgj);
+  const D = Math.min(MINE_MAX_DEPTH, depth + R - 1); // suelo de salas y vestíbulo
   // la escalera recorre un radio central en una de las 4 direcciones
   const sd = [[1,0],[-1,0],[0,1],[0,-1]][Math.floor(Math.random()*4)];
-  const isStair = (di,dj) => (sd[0]!==0) ? (dj===0 && Math.sign(di)===sd[0])
-                                         : (di===0 && Math.sign(dj)===sd[1]);
+  const along = (di,dj) => sd[0]!==0 ? di*sd[0] : dj*sd[1];          // avance hacia la escalera
+  const perp  = (di,dj) => sd[0]!==0 ? dj : di;                       // desplazamiento lateral
+  const isStair = (di,dj) => perp(di,dj)===0 && along(di,dj) >= 2;
+  // puertas: una por sala en el muro del vestíbulo, y (a veces) otra en los tabiques entre salas
+  const doors = new Set();
+  for(const sa of [1,-1]) for(const sp of [1,-1]){
+    // celda del anillo 2 que da a la sala (|lateral| = 2, |avance| = 1)
+    const di = sd[0]!==0 ? sa*sd[0] : 2*sp, dj = sd[0]!==0 ? 2*sp : sa*sd[1];
+    doors.add(di+','+dj);
+  }
+  const axisDirs = [[1,0],[-1,0],[0,1],[0,-1]].filter(d => !(d[0]===sd[0] && d[1]===sd[1]));
+  for(const d of axisDirs){
+    if(Math.random() < 0.6){ const r = 3 + Math.floor(Math.random()*(R-3)); doors.add((d[0]*r)+','+(d[1]*r)); }
+  }
+  // tipo de cada celda
+  const kindOf = (di,dj) => {
+    const ring = Math.max(Math.abs(di), Math.abs(dj));
+    if(isStair(di,dj)) return 'stair';
+    if(ring >= R) return 'rim';
+    if(ring <= 1) return 'hall';
+    if(doors.has(di+','+dj)) return 'door';
+    if(ring === 2) return 'wall';                                       // muro del vestíbulo
+    if(di === 0 || dj === 0) return 'wall';                             // tabiques entre salas
+    if(Math.abs(perp(di,dj)) === 1 && along(di,dj) > 0) return 'swall'; // muros a los lados de la escalera
+    return 'room';
+  };
+  const roomOf = (di,dj) => 'sala' + (di>0?'E':'O') + (dj>0?'S':'N');
   const chunks = new Set();
-  const cells = []; // {gi,gj,depth}
+  const cells = []; // {gi,gj,depth,ring,di,dj,kind,room}
+  const rooms = { vestibulo:[] };
   for(let di=-R; di<=R; di++) for(let dj=-R; dj<=R; dj++){
     const ring = Math.max(Math.abs(di), Math.abs(dj));
-    if(ring > R) continue;
+    const kind = kindOf(di,dj);
     let cellDepth;
-    if(isStair(di,dj)){
-      cellDepth = depth + (R - ring);            // escalera: 1 bloque por celda
-    } else {
-      cellDepth = depth + Math.floor((R - ring)/band)*drop; // planta plana
-    }
+    if(kind === 'stair') cellDepth = depth + (R - ring);            // escalera: 1 bloque por celda
+    else if(kind === 'rim') cellDepth = depth;                      // borde: a la altura de la entrada
+    else cellDepth = D;                                             // salas, vestíbulo, puertas y muros: suelo llano
     cellDepth = Math.min(MINE_MAX_DEPTH, Math.max(depth, cellDepth));
     const gi = cgi+di, gj = cgj+dj, key = gi+','+gj;
     const cur = dugDepth.get(key) || 0;
     if(cur === 0) chunks.add(Math.floor(gi*BLOCK_SIZE/CHUNK_SIZE)+','+Math.floor(gj*BLOCK_SIZE/CHUNK_SIZE));
     if(cellDepth > cur) dugDepth.set(key, cellDepth);
     cellFloorType.set(key, mat);
-    cells.push({ gi, gj, depth:cellDepth, ring, di, dj });
+    const c = { gi, gj, depth:cellDepth, ring, di, dj, kind, room:null };
+    if(kind === 'hall'){ c.room = 'vestibulo'; rooms.vestibulo.push(c); }
+    else if(kind === 'room'){ c.room = roomOf(di,dj); (rooms[c.room] = rooms[c.room] || []).push(c); }
+    cells.push(c);
   }
   rebuildPitMeshes();
   for(const ck of chunks){ const p = ck.split(','); rebuildChunkGround((+p[0])*CHUNK_SIZE + 1, (+p[1])*CHUNK_SIZE + 1); }
-  // muros del perímetro (ring == R), dejando hueco en la entrada de la escalera
+  // muros: el perímetro (sobre el borde, dejando la entrada), el del vestíbulo,
+  // los tabiques entre salas y los que encajonan la escalera (tan altos como ella)
   for(const c of cells){
-    if(c.ring !== R || isStair(c.di, c.dj)) continue;
-    const h = 2 + Math.floor(Math.random()*2);
+    let h = 0;
+    if(c.kind === 'rim') h = 2 + Math.floor(Math.random()*2);
+    else if(c.kind === 'wall') h = 3;
+    else if(c.kind === 'swall') h = (c.ring - 1) + 3;
     for(let b=0; b<h; b++) placeBlockAtCell(c.gi, c.gj, mat);
   }
-  // 3-10 onis repartidos por las plantas (cada uno en el suelo de su celda)
-  const inner = cells.filter(c => c.ring < R);
+  // 3-10 onis REPARTIDOS por las salas: se barajan las salas y se van llenando
+  // por turnos, así que nunca están todos en la misma
+  const roomNames = Object.keys(rooms).filter(k => rooms[k].length);
+  for(let i=roomNames.length-1; i>0; i--){ const j = Math.floor(Math.random()*(i+1)); [roomNames[i], roomNames[j]] = [roomNames[j], roomNames[i]]; }
   const n = 3 + Math.floor(Math.random()*8); // 3..10
   const chunkKey = Math.floor(cgi*BLOCK_SIZE/CHUNK_SIZE)+','+Math.floor(cgj*BLOCK_SIZE/CHUNK_SIZE);
   const prev = _spawnChunkKey; _spawnChunkKey = chunkKey;
+  const placedOnis = [];
   for(let i=0; i<n; i++){
-    const c = inner.length ? inner[Math.floor(Math.random()*inner.length)] : cells[0];
+    const rn = roomNames[i % roomNames.length], list = rooms[rn];
+    const c = list[Math.floor(Math.random()*list.length)];
     const ox = c.gi*BLOCK_SIZE + (Math.random()-0.5)*0.4;
     const oz = c.gj*BLOCK_SIZE + (Math.random()-0.5)*0.4;
     const g = buildOni(ox, oz, 'conejo');
     if(g) scene.add(g);
-    const o = onis[onis.length-1]; if(o) o.baseY = rimY - c.depth*BLOCK_SIZE; // suelo de su planta
+    const o = onis[onis.length-1];
+    if(o){ o.baseY = rimY - c.depth*BLOCK_SIZE; o.fortRoom = rn; o.range = 1.6 + Math.random()*1.2; placedOnis.push(o); } // suelo de su sala; ronda dentro de ella
   }
   _spawnChunkKey = prev;
-  // algunos COFRES con botín aleatorio (pueden ser armas/armaduras)
-  const nChests = 1 + Math.floor(Math.random()*3); // 1-3 cofres
-  for(let i=0; i<nChests; i++){
-    const c = inner.length ? inner[Math.floor(Math.random()*inner.length)] : cells[0];
+  // 1-3 COFRES con botín aleatorio (pueden ser armas/armaduras), cada uno en una sala distinta
+  const nChests = 1 + Math.floor(Math.random()*3);
+  const chestRooms = roomNames.filter(k => k !== 'vestibulo').slice(0, nChests);
+  for(const rn of chestRooms){
+    const list = rooms[rn];
+    const c = list[Math.floor(Math.random()*list.length)];
     const baseY = rimY - c.depth*BLOCK_SIZE;
     const loot = [];
     const k = 2 + Math.floor(Math.random()*4); // 2-5 objetos
     for(let j=0; j<k; j++) loot.push(FORTRESS_LOOT[Math.floor(Math.random()*FORTRESS_LOOT.length)]);
     spawnChest(c.gi, c.gj, baseY, loot);
   }
+  return { rooms, onis:placedOnis, doors:[...doors], stairDir:sd, cells };
 }
 
 // ============================================================
@@ -23865,7 +24585,7 @@ function updateMovement(dt){
   const px = playerRig.position.x, pz = playerRig.position.z;
   // fluido subterráneo (río o lava): nadas si estás sobre una celda de fluido Y a
   // la altura de su superficie
-  const fluid = inVortexRealm ? null : fluidAt(px, pz); // en el Templo no hay fluidos
+  const fluid = inVortexRealm ? umbraMoatFluid(px, pz) : fluidAt(px, pz); // en el reino, solo el FOSO DE LAVA de la torre
   const inFluid = !!(fluid && playerRig.position.y <= fluid.surfaceY + 0.25);
   let waterFloor = null, waterSurface = 0;
   if(inFluid){
@@ -24981,7 +25701,7 @@ function runCreatureAI(dt){
   try{ updateInfernalCorpses(dt); }catch(e){}       // (v1.2) su cadáver con el bocadillo «I'm dead!»
   mpRun(cactusBandits,  ()=>updateCactusBandits(dt),  {part:true});
   mpRun(polarBears,     ()=>updatePolarBears(dt),     {part:true});
-  try{ updateFolkMusic(dt); }catch(e){}            // (v1.2) música folclórica mientras luchas contra Osen Polaren // OSO POLAR OSEN POLAREN (miniboss del ártico) // BANDIDO CACTUS (miniboss del desierto)
+  try{ updateFolkMusic(dt); updateBossMusic(dt); }catch(e){}   // (v2.1) bandas sonoras de los jefes            // (v1.2) música folclórica mientras luchas contra Osen Polaren // OSO POLAR OSEN POLAREN (miniboss del ártico) // BANDIDO CACTUS (miniboss del desierto)
   mpRun(bossBolts,      ()=>updateBossBolts(dt),      {part:true, noBlind:true}); // sus proyectiles (físicos)
   mpRunFight(()=>!!dragonFight, ()=>dragonFight && dragonFight.palace, ()=>updateDragonFight(dt)); // REY DRAGÓN
   mpRun(draconians,     ()=>updateDraconians(dt),     {part:true});
